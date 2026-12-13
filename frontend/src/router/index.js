@@ -15,6 +15,7 @@ const routes = [
   { path: '/lineage', name: 'Lineage', component: () => import('../views/Lineage.vue') },
   { path: '/audit', name: 'Audit', component: () => import('../views/Audit.vue') },
   { path: '/dashboard', name: 'Dashboard', component: () => import('../views/Dashboard.vue') },
+  { path: '/ai', name: 'AiAnalysis', component: () => import('../views/AiAnalysis.vue') },
 ]
 
 const router = createRouter({

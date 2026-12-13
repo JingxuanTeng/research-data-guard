@@ -38,14 +38,14 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt -r requirements-dev.txt
 
-      - name: 初始化数据库（01→10）
+      - name: 初始化数据库（01→11）
         working-directory: backend
         env:
           MYSQL_PWD: root123
         run: |
           for f in sql/01_schema.sql sql/02_index.sql sql/03_view.sql sql/04_proc.sql \
                    sql/05_trigger.sql sql/06_seed.sql sql/07_enhance.sql sql/08_admin.sql \
-                   sql/09_partition_audit.sql sql/10_governance.sql; do
+                   sql/09_partition_audit.sql sql/10_governance.sql sql/11_immutability_and_ai_readonly.sql; do
             echo "== $f"
             mysql -h 127.0.0.1 -uroot --default-character-set=utf8mb4 < "$f"
           done

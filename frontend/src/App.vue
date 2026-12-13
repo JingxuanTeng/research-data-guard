@@ -51,6 +51,10 @@
             <el-icon><Document /></el-icon>
             <span>审计日志</span>
           </el-menu-item>
+          <el-menu-item index="/ai">
+            <el-icon><ChatDotRound /></el-icon>
+            <span>AI 智能分析</span>
+          </el-menu-item>
         </el-menu>
       </el-aside>
       <el-main class="app-main">

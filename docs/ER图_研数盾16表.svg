@@ -1,0 +1,496 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2160" height="1350" viewBox="0 0 2160 1350">
+<defs>
+  <style>
+    text { font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif; }
+    .title { font-size: 26px; font-weight: 700; fill: #1e293b; }
+    .subtitle { font-size: 14px; fill: #475569; }
+    .tbl-title { font-size: 14px; font-weight: 700; fill: #ffffff; }
+    .fld-tag { font-size: 11px; font-weight: 700; fill: #475569; }
+    .fld-name { font-size: 13px; font-weight: 600; fill: #0f172a; }
+    .fld-type { font-size: 12px; fill: #64748b; }
+    .edge-lbl { font-size: 12px; font-weight: 600; }
+    .card-lbl { font-size: 12px; font-weight: 700; }
+  </style>
+</defs>
+<rect width="2160" height="1350" fill="#f8fafc"/>
+<text x="60" y="38" class="title">研数盾（Research Data Guard）数据库 E-R 逻辑关系图（16 张基本表 · 3NF）</text>
+<text x="60" y="64" class="subtitle">固定结构科研样本数据集：无人车障碍物检测标注（sample_no, image_path, label, bbox_json）｜ 实线标示外键参照基数（1:N / 1:1）</text>
+<rect x="1340" y="22" width="16" height="16" rx="3" fill="#3b5bdb"/>
+<text x="1362" y="35" class="subtitle">主体与权限</text>
+<rect x="1490" y="22" width="16" height="16" rx="3" fill="#0ca678"/>
+<text x="1512" y="35" class="subtitle">数据集与导入</text>
+<rect x="1640" y="22" width="16" height="16" rx="3" fill="#2b8a3e"/>
+<text x="1662" y="35" class="subtitle">版本快照与变更</text>
+<rect x="1790" y="22" width="16" height="16" rx="3" fill="#d9480f"/>
+<text x="1812" y="35" class="subtitle">质检与修复</text>
+<rect x="1940" y="22" width="16" height="16" rx="3" fill="#7048e8"/>
+<text x="1962" y="35" class="subtitle">实验与评测</text>
+<polyline points="280.0,305.0 280.0,410.0" fill="none" stroke="#4c6ef5" stroke-width="1.8" stroke-opacity="0.88"/>
+<text x="290.0" y="319.0" class="card-lbl" fill="#4c6ef5">1</text>
+<text x="260.0" y="424.0" class="card-lbl" fill="#4c6ef5">N</text>
+<rect x="260.0" y="350.0" width="40.0" height="20" rx="4" fill="#ffffff" stroke="#4c6ef5" stroke-width="1"/>
+<text x="280.0" y="364.0" text-anchor="middle" class="edge-lbl" fill="#4c6ef5">创建</text>
+<polyline points="110.0,237.5 68.0,237.5 68.0,733.2 110.0,733.2" fill="none" stroke="#4c6ef5" stroke-width="1.8" stroke-opacity="0.88"/>
+<text x="86.0" y="231.5" class="card-lbl" fill="#4c6ef5">1</text>
+<text x="90.0" y="727.2" class="card-lbl" fill="#4c6ef5">N</text>
+<rect x="48.0" y="510.0" width="40.0" height="20" rx="4" fill="#ffffff" stroke="#4c6ef5" stroke-width="1"/>
+<text x="68.0" y="524.0" text-anchor="middle" class="edge-lbl" fill="#4c6ef5">参与</text>
+<polyline points="110.0,492.5 90.0,492.5 90.0,696.0 110.0,696.0" fill="none" stroke="#4c6ef5" stroke-width="1.8" stroke-opacity="0.88"/>
+<text x="86.0" y="486.5" class="card-lbl" fill="#4c6ef5">1</text>
+<text x="90.0" y="690.0" class="card-lbl" fill="#4c6ef5">N</text>
+<rect x="70.0" y="570.0" width="40.0" height="20" rx="4" fill="#ffffff" stroke="#4c6ef5" stroke-width="1"/>
+<text x="90.0" y="584.0" text-anchor="middle" class="edge-lbl" fill="#4c6ef5">成员</text>
+<polyline points="110.0,275.0 40.0,275.0 40.0,988.0 110.0,988.0" fill="none" stroke="#4c6ef5" stroke-width="1.8" stroke-opacity="0.88"/>
+<text x="86.0" y="269.0" class="card-lbl" fill="#4c6ef5">1</text>
+<text x="90.0" y="982.0" class="card-lbl" fill="#4c6ef5">N</text>
+<rect x="20.0" y="785.0" width="40.0" height="20" rx="4" fill="#ffffff" stroke="#4c6ef5" stroke-width="1"/>
+<text x="40.0" y="799.0" text-anchor="middle" class="edge-lbl" fill="#4c6ef5">审计</text>
+<polyline points="450.0,462.5 510.0,462.5 510.0,237.5 590.0,237.5" fill="none" stroke="#0ca678" stroke-width="1.8" stroke-opacity="0.88"/>
+<text x="460.0" y="456.5" class="card-lbl" fill="#0ca678">1</text>
+<text x="570.0" y="231.5" class="card-lbl" fill="#0ca678">N</text>
+<rect x="490.0" y="335.0" width="40.0" height="20" rx="4" fill="#ffffff" stroke="#0ca678" stroke-width="1"/>
+<text x="510.0" y="349.0" text-anchor="middle" class="edge-lbl" fill="#0ca678">包含</text>
+<polyline points="770.0,305.0 770.0,410.0" fill="none" stroke="#0ca678" stroke-width="1.8" stroke-opacity="0.88"/>
+<text x="780.0" y="319.0" class="card-lbl" fill="#0ca678">1</text>
+<text x="750.0" y="424.0" class="card-lbl" fill="#0ca678">N</text>
+<rect x="739.0" y="350.0" width="62.0" height="20" rx="4" fill="#ffffff" stroke="#0ca678" stroke-width="1"/>
+<text x="770.0" y="364.0" text-anchor="middle" class="edge-lbl" fill="#0ca678">字段字典</text>
+<polyline points="950.0,272.0 995.0,272.0 995.0,736.6 950.0,736.6" fill="none" stroke="#0ca678" stroke-width="1.8" stroke-opacity="0.88"/>
+<text x="960.0" y="266.0" class="card-lbl" fill="#0ca678">1</text>
+<text x="958.0" y="730.6" class="card-lbl" fill="#0ca678">N</text>
+<rect x="975.0" y="550.0" width="40.0" height="20" rx="4" fill="#ffffff" stroke="#0ca678" stroke-width="1"/>
+<text x="995.0" y="564.0" text-anchor="middle" class="edge-lbl" fill="#0ca678">导入</text>
+<polyline points="770.0,851.0 770.0,940.0" fill="none" stroke="#0ca678" stroke-width="1.8" stroke-opacity="0.88"/>
+<text x="780.0" y="865.0" class="card-lbl" fill="#0ca678">1</text>
+<text x="750.0" y="954.0" class="card-lbl" fill="#0ca678">N</text>
+<rect x="739.0" y="882.0" width="62.0" height="20" rx="4" fill="#ffffff" stroke="#0ca678" stroke-width="1"/>
+<text x="770.0" y="896.0" text-anchor="middle" class="edge-lbl" fill="#0ca678">原始文件</text>
+<polyline points="950.0,212.0 1035.0,212.0 1035.0,210.9 1100.0,210.9" fill="none" stroke="#2b8a3e" stroke-width="1.8" stroke-opacity="0.88"/>
+<text x="960.0" y="206.0" class="card-lbl" fill="#2b8a3e">1</text>
+<text x="1080.0" y="204.9" class="card-lbl" fill="#2b8a3e">N</text>
+<rect x="1004.0" y="202.0" width="62.0" height="20" rx="4" fill="#ffffff" stroke="#2b8a3e" stroke-width="1"/>
+<text x="1035.0" y="216.0" text-anchor="middle" class="edge-lbl" fill="#2b8a3e">版本快照</text>
+<polyline points="1350.0,155.0 1350.0,118.0 1440.0,118.0 1440.0,155.0" fill="none" stroke="#2b8a3e" stroke-width="1.8" stroke-opacity="0.88"/>
+<text x="1360.0" y="149.0" class="card-lbl" fill="#2b8a3e">0..1</text>
+<text x="1420.0" y="169.0" class="card-lbl" fill="#2b8a3e">N</text>
+<rect x="1342.0" y="108.0" width="106.0" height="20" rx="4" fill="#ffffff" stroke="#2b8a3e" stroke-width="1"/>
+<text x="1395.0" y="122.0" text-anchor="middle" class="edge-lbl" fill="#2b8a3e">parent演化</text>
+<polyline points="1300.0,409.0 1300.0,505.0" fill="none" stroke="#2b8a3e" stroke-width="1.8" stroke-opacity="0.88"/>
+<text x="1310.0" y="423.0" class="card-lbl" fill="#2b8a3e">1</text>
+<text x="1280.0" y="519.0" class="card-lbl" fill="#2b8a3e">N</text>
+<rect x="1269.0" y="448.0" width="62.0" height="20" rx="4" fill="#ffffff" stroke="#2b8a3e" stroke-width="1"/>
+<text x="1300.0" y="462.0" text-anchor="middle" class="edge-lbl" fill="#2b8a3e">全量样本</text>
+<polyline points="1300.0,733.0 1300.0,845.0" fill="none" stroke="#2b8a3e" stroke-width="1.8" stroke-opacity="0.88"/>
+<text x="1310.0" y="747.0" class="card-lbl" fill="#2b8a3e">1</text>
+<text x="1280.0" y="859.0" class="card-lbl" fill="#2b8a3e">N</text>
+<rect x="1263.5" y="785.0" width="73.0" height="20" rx="4" fill="#ffffff" stroke="#2b8a3e" stroke-width="1"/>
+<text x="1300.0" y="799.0" text-anchor="middle" class="edge-lbl" fill="#2b8a3e">字段前后像</text>
+<polyline points="1100.0,345.5 1055.0,345.5 1055.0,924.2 1100.0,924.2" fill="none" stroke="#2b8a3e" stroke-width="1.8" stroke-opacity="0.88"/>
+<text x="1076.0" y="339.5" class="card-lbl" fill="#2b8a3e">1</text>
+<text x="1080.0" y="918.2" class="card-lbl" fill="#2b8a3e">N</text>
+<rect x="1024.0" y="680.0" width="62.0" height="20" rx="4" fill="#ffffff" stroke="#2b8a3e" stroke-width="1"/>
+<text x="1055.0" y="694.0" text-anchor="middle" class="edge-lbl" fill="#2b8a3e">归属版本</text>
+<polyline points="770.0,155.0 770.0,92.0 1905.0,92.0 1905.0,155.0" fill="none" stroke="#d9480f" stroke-width="1.8" stroke-opacity="0.88"/>
+<text x="780.0" y="149.0" class="card-lbl" fill="#d9480f">1</text>
+<text x="1885.0" y="169.0" class="card-lbl" fill="#d9480f">N</text>
+<rect x="1229.0" y="82.0" width="62.0" height="20" rx="4" fill="#ffffff" stroke="#d9480f" stroke-width="1"/>
+<text x="1260.0" y="96.0" text-anchor="middle" class="edge-lbl" fill="#d9480f">定义规则</text>
+<polyline points="1905.0,331.0 1905.0,415.0" fill="none" stroke="#d9480f" stroke-width="1.8" stroke-opacity="0.88"/>
+<text x="1915.0" y="345.0" class="card-lbl" fill="#d9480f">1</text>
+<text x="1885.0" y="429.0" class="card-lbl" fill="#d9480f">N</text>
+<rect x="1885.0" y="360.0" width="40.0" height="20" rx="4" fill="#ffffff" stroke="#d9480f" stroke-width="1"/>
+<text x="1905.0" y="374.0" text-anchor="middle" class="edge-lbl" fill="#d9480f">检出</text>
+<polyline points="1500.0,276.9 1625.0,276.9 1625.0,505.9 1710.0,505.9" fill="none" stroke="#d9480f" stroke-width="1.8" stroke-opacity="0.88"/>
+<text x="1510.0" y="270.9" class="card-lbl" fill="#d9480f">1</text>
+<text x="1690.0" y="499.9" class="card-lbl" fill="#d9480f">N</text>
+<rect x="1594.0" y="410.0" width="62.0" height="20" rx="4" fill="#ffffff" stroke="#d9480f" stroke-width="1"/>
+<text x="1625.0" y="424.0" text-anchor="middle" class="edge-lbl" fill="#d9480f">包含异常</text>
+<polyline points="1905.0,617.0 1905.0,695.0" fill="none" stroke="#d9480f" stroke-width="1.8" stroke-opacity="0.88"/>
+<text x="1915.0" y="631.0" class="card-lbl" fill="#d9480f">1</text>
+<text x="1885.0" y="709.0" class="card-lbl" fill="#d9480f">1</text>
+<rect x="1874.0" y="642.0" width="62.0" height="20" rx="4" fill="#ffffff" stroke="#d9480f" stroke-width="1"/>
+<text x="1905.0" y="656.0" text-anchor="middle" class="edge-lbl" fill="#d9480f">修复闭环</text>
+<polyline points="1500.0,337.9 1595.0,337.9 1595.0,768.9 1710.0,768.9" fill="none" stroke="#d9480f" stroke-width="1.8" stroke-opacity="0.88"/>
+<text x="1510.0" y="331.9" class="card-lbl" fill="#d9480f">1</text>
+<text x="1690.0" y="762.9" class="card-lbl" fill="#d9480f">N</text>
+<rect x="1536.5" y="585.0" width="117.0" height="20" rx="4" fill="#ffffff" stroke="#d9480f" stroke-width="1"/>
+<text x="1595.0" y="599.0" text-anchor="middle" class="edge-lbl" fill="#d9480f">from/to版本</text>
+<polyline points="1710.0,832.3 1655.0,832.3 1655.0,941.8 1500.0,941.8" fill="none" stroke="#d9480f" stroke-width="1.8" stroke-opacity="0.88"/>
+<text x="1686.0" y="826.3" class="card-lbl" fill="#d9480f">1</text>
+<text x="1508.0" y="935.8" class="card-lbl" fill="#d9480f">N</text>
+<rect x="1624.0" y="890.0" width="62.0" height="20" rx="4" fill="#ffffff" stroke="#d9480f" stroke-width="1"/>
+<text x="1655.0" y="904.0" text-anchor="middle" class="edge-lbl" fill="#d9480f">关联变更</text>
+<polyline points="1500.0,383.6 1560.0,383.6 1560.0,1044.8 1710.0,1044.8" fill="none" stroke="#7048e8" stroke-width="1.8" stroke-opacity="0.88"/>
+<text x="1510.0" y="377.6" class="card-lbl" fill="#7048e8">1</text>
+<text x="1690.0" y="1038.8" class="card-lbl" fill="#7048e8">N</text>
+<rect x="1523.5" y="735.0" width="73.0" height="20" rx="4" fill="#ffffff" stroke="#7048e8" stroke-width="1"/>
+<text x="1560.0" y="749.0" text-anchor="middle" class="edge-lbl" fill="#7048e8">引用发布版</text>
+<polyline points="450.0,518.0 485.0,518.0 485.0,1300.0 1905.0,1300.0 1905.0,1162.0" fill="none" stroke="#7048e8" stroke-width="1.8" stroke-opacity="0.88"/>
+<text x="460.0" y="512.0" class="card-lbl" fill="#7048e8">1</text>
+<text x="1885.0" y="1156.0" class="card-lbl" fill="#7048e8">N</text>
+<rect x="869.0" y="1290.0" width="62.0" height="20" rx="4" fill="#ffffff" stroke="#7048e8" stroke-width="1"/>
+<text x="900.0" y="1304.0" text-anchor="middle" class="edge-lbl" fill="#7048e8">归属实验</text>
+<polyline points="1710.0,1111.5 1610.0,1111.5 1610.0,1200.0 1500.0,1200.0" fill="none" stroke="#7048e8" stroke-width="1.8" stroke-opacity="0.88"/>
+<text x="1686.0" y="1105.5" class="card-lbl" fill="#7048e8">1</text>
+<text x="1508.0" y="1194.0" class="card-lbl" fill="#7048e8">N</text>
+<rect x="1579.0" y="1130.0" width="62.0" height="20" rx="4" fill="#ffffff" stroke="#7048e8" stroke-width="1"/>
+<text x="1610.0" y="1144.0" text-anchor="middle" class="edge-lbl" fill="#7048e8">行式指标</text>
+<rect x="110" y="155" width="340" height="150" rx="8" fill="#ffffff" stroke="#3b5bdb" stroke-width="2"/>
+<path d="M 110 163 Q 110 155 118 155 L 442 155 Q 450 155 450 163 L 450 191 L 110 191 Z" fill="#3b5bdb"/>
+<text x="124" y="178" class="tbl-title">sys_user (系统用户)</text>
+<rect x="120" y="195" width="44" height="18" rx="3" fill="#fef3c7"/>
+<text x="142" y="208" text-anchor="middle" class="fld-tag">PK</text>
+<text x="174" y="208" class="fld-name">user_id</text>
+<text x="438" y="208" text-anchor="end" class="fld-type">BIGINT UNSIGNED</text>
+<rect x="111" y="217" width="338" height="26" fill="#eef2ff"/>
+<rect x="120" y="221" width="44" height="18" rx="3" fill="#f1f5f9"/>
+<text x="142" y="234" text-anchor="middle" class="fld-tag">UK</text>
+<text x="174" y="234" class="fld-name">username</text>
+<text x="438" y="234" text-anchor="end" class="fld-type">VARCHAR(64)</text>
+<text x="174" y="260" class="fld-name">display_name</text>
+<text x="438" y="260" text-anchor="end" class="fld-type">VARCHAR(128)</text>
+<rect x="111" y="269" width="338" height="26" fill="#eef2ff"/>
+<text x="174" y="286" class="fld-name">role</text>
+<text x="438" y="286" text-anchor="end" class="fld-type">ENUM(&#x27;admin&#x27;,&#x27;member&#x27;)</text>
+<rect x="110" y="410" width="340" height="150" rx="8" fill="#ffffff" stroke="#3b5bdb" stroke-width="2"/>
+<path d="M 110 418 Q 110 410 118 410 L 442 410 Q 450 410 450 418 L 450 446 L 110 446 Z" fill="#3b5bdb"/>
+<text x="124" y="433" class="tbl-title">project (科研项目)</text>
+<rect x="120" y="450" width="44" height="18" rx="3" fill="#fef3c7"/>
+<text x="142" y="463" text-anchor="middle" class="fld-tag">PK</text>
+<text x="174" y="463" class="fld-name">project_id</text>
+<text x="438" y="463" text-anchor="end" class="fld-type">BIGINT UNSIGNED</text>
+<rect x="111" y="472" width="338" height="26" fill="#eef2ff"/>
+<rect x="120" y="476" width="44" height="18" rx="3" fill="#dbeafe"/>
+<text x="142" y="489" text-anchor="middle" class="fld-tag">FK</text>
+<text x="174" y="489" class="fld-name">owner_id</text>
+<text x="438" y="489" text-anchor="end" class="fld-type">-&gt; sys_user.user_id</text>
+<rect x="120" y="502" width="44" height="18" rx="3" fill="#f1f5f9"/>
+<text x="142" y="515" text-anchor="middle" class="fld-tag">UK</text>
+<text x="174" y="515" class="fld-name">name</text>
+<text x="438" y="515" text-anchor="end" class="fld-type">VARCHAR(128)</text>
+<rect x="111" y="524" width="338" height="26" fill="#eef2ff"/>
+<text x="174" y="541" class="fld-name">created_at</text>
+<text x="438" y="541" text-anchor="end" class="fld-type">DATETIME</text>
+<rect x="110" y="665" width="340" height="124" rx="8" fill="#ffffff" stroke="#3b5bdb" stroke-width="2"/>
+<path d="M 110 673 Q 110 665 118 665 L 442 665 Q 450 665 450 673 L 450 701 L 110 701 Z" fill="#3b5bdb"/>
+<text x="124" y="688" class="tbl-title">project_member (项目成员)</text>
+<rect x="120" y="705" width="44" height="18" rx="3" fill="#fef3c7"/>
+<text x="142" y="718" text-anchor="middle" class="fld-tag">PK/FK</text>
+<text x="174" y="718" class="fld-name">project_id</text>
+<text x="438" y="718" text-anchor="end" class="fld-type">-&gt; project.project_id</text>
+<rect x="111" y="727" width="338" height="26" fill="#eef2ff"/>
+<rect x="120" y="731" width="44" height="18" rx="3" fill="#fef3c7"/>
+<text x="142" y="744" text-anchor="middle" class="fld-tag">PK/FK</text>
+<text x="174" y="744" class="fld-name">user_id</text>
+<text x="438" y="744" text-anchor="end" class="fld-type">-&gt; sys_user.user_id</text>
+<rect x="120" y="757" width="44" height="18" rx="3" fill="#f1f5f9"/>
+<text x="142" y="770" text-anchor="middle" class="fld-tag">CK</text>
+<text x="174" y="770" class="fld-name">role</text>
+<text x="438" y="770" text-anchor="end" class="fld-type">owner/editor/reviewer/viewer</text>
+<rect x="110" y="900" width="340" height="176" rx="8" fill="#ffffff" stroke="#3b5bdb" stroke-width="2"/>
+<path d="M 110 908 Q 110 900 118 900 L 442 900 Q 450 900 450 908 L 450 936 L 110 936 Z" fill="#3b5bdb"/>
+<text x="124" y="923" class="tbl-title">audit_log (操作审计)</text>
+<rect x="120" y="940" width="44" height="18" rx="3" fill="#fef3c7"/>
+<text x="142" y="953" text-anchor="middle" class="fld-tag">PK</text>
+<text x="174" y="953" class="fld-name">audit_id</text>
+<text x="438" y="953" text-anchor="end" class="fld-type">BIGINT UNSIGNED</text>
+<rect x="111" y="962" width="338" height="26" fill="#eef2ff"/>
+<rect x="120" y="966" width="44" height="18" rx="3" fill="#dbeafe"/>
+<text x="142" y="979" text-anchor="middle" class="fld-tag">FK</text>
+<text x="174" y="979" class="fld-name">operator_id</text>
+<text x="438" y="979" text-anchor="end" class="fld-type">-&gt; sys_user.user_id</text>
+<text x="174" y="1005" class="fld-name">entity_type</text>
+<text x="438" y="1005" text-anchor="end" class="fld-type">VARCHAR(32)</text>
+<rect x="111" y="1014" width="338" height="26" fill="#eef2ff"/>
+<text x="174" y="1031" class="fld-name">entity_id</text>
+<text x="438" y="1031" text-anchor="end" class="fld-type">BIGINT UNSIGNED</text>
+<text x="174" y="1057" class="fld-name">action</text>
+<text x="438" y="1057" text-anchor="end" class="fld-type">VARCHAR(32)</text>
+<rect x="590" y="155" width="360" height="150" rx="8" fill="#ffffff" stroke="#0ca678" stroke-width="2"/>
+<path d="M 590 163 Q 590 155 598 155 L 942 155 Q 950 155 950 163 L 950 191 L 590 191 Z" fill="#0ca678"/>
+<text x="604" y="178" class="tbl-title">dataset (数据集)</text>
+<rect x="600" y="195" width="44" height="18" rx="3" fill="#fef3c7"/>
+<text x="622" y="208" text-anchor="middle" class="fld-tag">PK</text>
+<text x="654" y="208" class="fld-name">dataset_id</text>
+<text x="938" y="208" text-anchor="end" class="fld-type">BIGINT UNSIGNED</text>
+<rect x="591" y="217" width="358" height="26" fill="#e6fcf5"/>
+<rect x="600" y="221" width="44" height="18" rx="3" fill="#dbeafe"/>
+<text x="622" y="234" text-anchor="middle" class="fld-tag">FK</text>
+<text x="654" y="234" class="fld-name">project_id</text>
+<text x="938" y="234" text-anchor="end" class="fld-type">-&gt; project.project_id</text>
+<rect x="600" y="247" width="44" height="18" rx="3" fill="#f1f5f9"/>
+<text x="622" y="260" text-anchor="middle" class="fld-tag">UK</text>
+<text x="654" y="260" class="fld-name">name</text>
+<text x="938" y="260" text-anchor="end" class="fld-type">VARCHAR(128)</text>
+<rect x="591" y="269" width="358" height="26" fill="#e6fcf5"/>
+<text x="654" y="286" class="fld-name">description</text>
+<text x="938" y="286" text-anchor="end" class="fld-type">VARCHAR(500)</text>
+<rect x="590" y="410" width="360" height="176" rx="8" fill="#ffffff" stroke="#0ca678" stroke-width="2"/>
+<path d="M 590 418 Q 590 410 598 410 L 942 410 Q 950 410 950 418 L 950 446 L 590 446 Z" fill="#0ca678"/>
+<text x="604" y="433" class="tbl-title">dataset_schema (字段字典)</text>
+<rect x="600" y="450" width="44" height="18" rx="3" fill="#fef3c7"/>
+<text x="622" y="463" text-anchor="middle" class="fld-tag">PK</text>
+<text x="654" y="463" class="fld-name">schema_id</text>
+<text x="938" y="463" text-anchor="end" class="fld-type">BIGINT UNSIGNED</text>
+<rect x="591" y="472" width="358" height="26" fill="#e6fcf5"/>
+<rect x="600" y="476" width="44" height="18" rx="3" fill="#dbeafe"/>
+<text x="622" y="489" text-anchor="middle" class="fld-tag">FK</text>
+<text x="654" y="489" class="fld-name">dataset_id</text>
+<text x="938" y="489" text-anchor="end" class="fld-type">-&gt; dataset.dataset_id</text>
+<rect x="600" y="502" width="44" height="18" rx="3" fill="#f1f5f9"/>
+<text x="622" y="515" text-anchor="middle" class="fld-tag">UK</text>
+<text x="654" y="515" class="fld-name">field_name</text>
+<text x="938" y="515" text-anchor="end" class="fld-type">VARCHAR(64)</text>
+<rect x="591" y="524" width="358" height="26" fill="#e6fcf5"/>
+<text x="654" y="541" class="fld-name">field_type</text>
+<text x="938" y="541" text-anchor="end" class="fld-type">string/number/json/label</text>
+<text x="654" y="567" class="fld-name">allowed_values</text>
+<text x="938" y="567" text-anchor="end" class="fld-type">VARCHAR(500)</text>
+<rect x="590" y="675" width="360" height="176" rx="8" fill="#ffffff" stroke="#0ca678" stroke-width="2"/>
+<path d="M 590 683 Q 590 675 598 675 L 942 675 Q 950 675 950 683 L 950 711 L 590 711 Z" fill="#0ca678"/>
+<text x="604" y="698" class="tbl-title">import_batch (导入批次)</text>
+<rect x="600" y="715" width="44" height="18" rx="3" fill="#fef3c7"/>
+<text x="622" y="728" text-anchor="middle" class="fld-tag">PK</text>
+<text x="654" y="728" class="fld-name">batch_id</text>
+<text x="938" y="728" text-anchor="end" class="fld-type">BIGINT UNSIGNED</text>
+<rect x="591" y="737" width="358" height="26" fill="#e6fcf5"/>
+<rect x="600" y="741" width="44" height="18" rx="3" fill="#dbeafe"/>
+<text x="622" y="754" text-anchor="middle" class="fld-tag">FK</text>
+<text x="654" y="754" class="fld-name">dataset_id</text>
+<text x="938" y="754" text-anchor="end" class="fld-type">-&gt; dataset.dataset_id</text>
+<rect x="600" y="767" width="44" height="18" rx="3" fill="#dbeafe"/>
+<text x="622" y="780" text-anchor="middle" class="fld-tag">FK</text>
+<text x="654" y="780" class="fld-name">operator_id</text>
+<text x="938" y="780" text-anchor="end" class="fld-type">-&gt; sys_user.user_id</text>
+<rect x="591" y="789" width="358" height="26" fill="#e6fcf5"/>
+<text x="654" y="806" class="fld-name">status</text>
+<text x="938" y="806" text-anchor="end" class="fld-type">pending/checked/imported...</text>
+<text x="654" y="832" class="fld-name">record_count</text>
+<text x="938" y="832" text-anchor="end" class="fld-type">INT UNSIGNED</text>
+<rect x="590" y="940" width="360" height="176" rx="8" fill="#ffffff" stroke="#0ca678" stroke-width="2"/>
+<path d="M 590 948 Q 590 940 598 940 L 942 940 Q 950 940 950 948 L 950 976 L 590 976 Z" fill="#0ca678"/>
+<text x="604" y="963" class="tbl-title">import_file (原始文件)</text>
+<rect x="600" y="980" width="44" height="18" rx="3" fill="#fef3c7"/>
+<text x="622" y="993" text-anchor="middle" class="fld-tag">PK</text>
+<text x="654" y="993" class="fld-name">file_id</text>
+<text x="938" y="993" text-anchor="end" class="fld-type">BIGINT UNSIGNED</text>
+<rect x="591" y="1002" width="358" height="26" fill="#e6fcf5"/>
+<rect x="600" y="1006" width="44" height="18" rx="3" fill="#dbeafe"/>
+<text x="622" y="1019" text-anchor="middle" class="fld-tag">FK</text>
+<text x="654" y="1019" class="fld-name">batch_id</text>
+<text x="938" y="1019" text-anchor="end" class="fld-type">-&gt; import_batch.batch_id</text>
+<text x="654" y="1045" class="fld-name">filename</text>
+<text x="938" y="1045" text-anchor="end" class="fld-type">VARCHAR(255)</text>
+<rect x="591" y="1054" width="358" height="26" fill="#e6fcf5"/>
+<rect x="600" y="1058" width="44" height="18" rx="3" fill="#f1f5f9"/>
+<text x="622" y="1071" text-anchor="middle" class="fld-tag">UK</text>
+<text x="654" y="1071" class="fld-name">checksum</text>
+<text x="938" y="1071" text-anchor="end" class="fld-type">VARCHAR(64)</text>
+<text x="654" y="1097" class="fld-name">row_count</text>
+<text x="938" y="1097" text-anchor="end" class="fld-type">INT UNSIGNED</text>
+<rect x="1100" y="155" width="400" height="254" rx="8" fill="#ffffff" stroke="#2b8a3e" stroke-width="2"/>
+<path d="M 1100 163 Q 1100 155 1108 155 L 1492 155 Q 1500 155 1500 163 L 1500 191 L 1100 191 Z" fill="#2b8a3e"/>
+<text x="1114" y="178" class="tbl-title">dataset_version (数据版本快照)</text>
+<rect x="1110" y="195" width="44" height="18" rx="3" fill="#fef3c7"/>
+<text x="1132" y="208" text-anchor="middle" class="fld-tag">PK</text>
+<text x="1164" y="208" class="fld-name">version_id</text>
+<text x="1488" y="208" text-anchor="end" class="fld-type">BIGINT UNSIGNED</text>
+<rect x="1101" y="217" width="398" height="26" fill="#ebfbee"/>
+<rect x="1110" y="221" width="44" height="18" rx="3" fill="#dbeafe"/>
+<text x="1132" y="234" text-anchor="middle" class="fld-tag">FK</text>
+<text x="1164" y="234" class="fld-name">dataset_id</text>
+<text x="1488" y="234" text-anchor="end" class="fld-type">-&gt; dataset.dataset_id</text>
+<rect x="1110" y="247" width="44" height="18" rx="3" fill="#dbeafe"/>
+<text x="1132" y="260" text-anchor="middle" class="fld-tag">FK</text>
+<text x="1164" y="260" class="fld-name">parent_version_id</text>
+<text x="1488" y="260" text-anchor="end" class="fld-type">-&gt; dataset_version (自引用)</text>
+<rect x="1101" y="269" width="398" height="26" fill="#ebfbee"/>
+<rect x="1110" y="273" width="44" height="18" rx="3" fill="#f1f5f9"/>
+<text x="1132" y="286" text-anchor="middle" class="fld-tag">UK/CK</text>
+<text x="1164" y="286" class="fld-name">version_no</text>
+<text x="1488" y="286" text-anchor="end" class="fld-type">V1.0 / V1.1</text>
+<rect x="1110" y="299" width="44" height="18" rx="3" fill="#f1f5f9"/>
+<text x="1132" y="312" text-anchor="middle" class="fld-tag">CK</text>
+<text x="1164" y="312" class="fld-name">status</text>
+<text x="1488" y="312" text-anchor="end" class="fld-type">draft/released/archived</text>
+<rect x="1101" y="321" width="398" height="26" fill="#ebfbee"/>
+<text x="1164" y="338" class="fld-name">sample_count</text>
+<text x="1488" y="338" text-anchor="end" class="fld-type">INT UNSIGNED (受控冗余)</text>
+<text x="1164" y="364" class="fld-name">issue_open_count</text>
+<text x="1488" y="364" text-anchor="end" class="fld-type">INT UNSIGNED (触发器维护)</text>
+<rect x="1101" y="373" width="398" height="26" fill="#ebfbee"/>
+<rect x="1110" y="377" width="44" height="18" rx="3" fill="#dbeafe"/>
+<text x="1132" y="390" text-anchor="middle" class="fld-tag">FK</text>
+<text x="1164" y="390" class="fld-name">created_by</text>
+<text x="1488" y="390" text-anchor="end" class="fld-type">-&gt; sys_user.user_id</text>
+<rect x="1100" y="505" width="400" height="228" rx="8" fill="#ffffff" stroke="#2b8a3e" stroke-width="2"/>
+<path d="M 1100 513 Q 1100 505 1108 505 L 1492 505 Q 1500 505 1500 513 L 1500 541 L 1100 541 Z" fill="#2b8a3e"/>
+<text x="1114" y="528" class="tbl-title">sample_record (固定4列样本)</text>
+<rect x="1110" y="545" width="44" height="18" rx="3" fill="#fef3c7"/>
+<text x="1132" y="558" text-anchor="middle" class="fld-tag">PK</text>
+<text x="1164" y="558" class="fld-name">sample_id</text>
+<text x="1488" y="558" text-anchor="end" class="fld-type">BIGINT UNSIGNED</text>
+<rect x="1101" y="567" width="398" height="26" fill="#ebfbee"/>
+<rect x="1110" y="571" width="44" height="18" rx="3" fill="#dbeafe"/>
+<text x="1132" y="584" text-anchor="middle" class="fld-tag">FK</text>
+<text x="1164" y="584" class="fld-name">version_id</text>
+<text x="1488" y="584" text-anchor="end" class="fld-type">-&gt; dataset_version.version_id</text>
+<rect x="1110" y="597" width="44" height="18" rx="3" fill="#f1f5f9"/>
+<text x="1132" y="610" text-anchor="middle" class="fld-tag">UK</text>
+<text x="1164" y="610" class="fld-name">sample_no</text>
+<text x="1488" y="610" text-anchor="end" class="fld-type">VARCHAR(64)</text>
+<rect x="1101" y="619" width="398" height="26" fill="#ebfbee"/>
+<text x="1164" y="636" class="fld-name">image_path</text>
+<text x="1488" y="636" text-anchor="end" class="fld-type">VARCHAR(255)</text>
+<text x="1164" y="662" class="fld-name">label</text>
+<text x="1488" y="662" text-anchor="end" class="fld-type">VARCHAR(32)</text>
+<rect x="1101" y="671" width="398" height="26" fill="#ebfbee"/>
+<text x="1164" y="688" class="fld-name">bbox_json</text>
+<text x="1488" y="688" text-anchor="end" class="fld-type">JSON</text>
+<text x="1164" y="714" class="fld-name">is_valid</text>
+<text x="1488" y="714" text-anchor="end" class="fld-type">TINYINT(1)</text>
+<rect x="1100" y="845" width="400" height="176" rx="8" fill="#ffffff" stroke="#2b8a3e" stroke-width="2"/>
+<path d="M 1100 853 Q 1100 845 1108 845 L 1492 845 Q 1500 845 1500 853 L 1500 881 L 1100 881 Z" fill="#2b8a3e"/>
+<text x="1114" y="868" class="tbl-title">sample_record_hist (变更前后像)</text>
+<rect x="1110" y="885" width="44" height="18" rx="3" fill="#fef3c7"/>
+<text x="1132" y="898" text-anchor="middle" class="fld-tag">PK</text>
+<text x="1164" y="898" class="fld-name">hist_id</text>
+<text x="1488" y="898" text-anchor="end" class="fld-type">BIGINT UNSIGNED</text>
+<rect x="1101" y="907" width="398" height="26" fill="#ebfbee"/>
+<rect x="1110" y="911" width="44" height="18" rx="3" fill="#dbeafe"/>
+<text x="1132" y="924" text-anchor="middle" class="fld-tag">FK</text>
+<text x="1164" y="924" class="fld-name">sample_id</text>
+<text x="1488" y="924" text-anchor="end" class="fld-type">-&gt; sample_record.sample_id</text>
+<rect x="1110" y="937" width="44" height="18" rx="3" fill="#dbeafe"/>
+<text x="1132" y="950" text-anchor="middle" class="fld-tag">FK</text>
+<text x="1164" y="950" class="fld-name">version_id</text>
+<text x="1488" y="950" text-anchor="end" class="fld-type">-&gt; dataset_version.version_id</text>
+<rect x="1101" y="959" width="398" height="26" fill="#ebfbee"/>
+<rect x="1110" y="963" width="44" height="18" rx="3" fill="#dbeafe"/>
+<text x="1132" y="976" text-anchor="middle" class="fld-tag">FK</text>
+<text x="1164" y="976" class="fld-name">repair_id</text>
+<text x="1488" y="976" text-anchor="end" class="fld-type">-&gt; repair_record.repair_id</text>
+<text x="1164" y="1002" class="fld-name">field_name / old / new</text>
+<text x="1488" y="1002" text-anchor="end" class="fld-type">变更字段与前后值</text>
+<rect x="1710" y="155" width="390" height="176" rx="8" fill="#ffffff" stroke="#d9480f" stroke-width="2"/>
+<path d="M 1710 163 Q 1710 155 1718 155 L 2092 155 Q 2100 155 2100 163 L 2100 191 L 1710 191 Z" fill="#d9480f"/>
+<text x="1724" y="178" class="tbl-title">quality_rule (质检规则)</text>
+<rect x="1720" y="195" width="44" height="18" rx="3" fill="#fef3c7"/>
+<text x="1742" y="208" text-anchor="middle" class="fld-tag">PK</text>
+<text x="1774" y="208" class="fld-name">rule_id</text>
+<text x="2088" y="208" text-anchor="end" class="fld-type">BIGINT UNSIGNED</text>
+<rect x="1711" y="217" width="388" height="26" fill="#fff4e6"/>
+<rect x="1720" y="221" width="44" height="18" rx="3" fill="#dbeafe"/>
+<text x="1742" y="234" text-anchor="middle" class="fld-tag">FK</text>
+<text x="1774" y="234" class="fld-name">dataset_id</text>
+<text x="2088" y="234" text-anchor="end" class="fld-type">-&gt; dataset.dataset_id</text>
+<text x="1774" y="260" class="fld-name">rule_name</text>
+<text x="2088" y="260" text-anchor="end" class="fld-type">VARCHAR(64)</text>
+<rect x="1711" y="269" width="388" height="26" fill="#fff4e6"/>
+<rect x="1720" y="273" width="44" height="18" rx="3" fill="#f1f5f9"/>
+<text x="1742" y="286" text-anchor="middle" class="fld-tag">CK</text>
+<text x="1774" y="286" class="fld-name">rule_type</text>
+<text x="2088" y="286" text-anchor="end" class="fld-type">required/unique/range/enum/format</text>
+<text x="1774" y="312" class="fld-name">severity</text>
+<text x="2088" y="312" text-anchor="end" class="fld-type">high/medium/low</text>
+<rect x="1710" y="415" width="390" height="202" rx="8" fill="#ffffff" stroke="#d9480f" stroke-width="2"/>
+<path d="M 1710 423 Q 1710 415 1718 415 L 2092 415 Q 2100 415 2100 423 L 2100 451 L 1710 451 Z" fill="#d9480f"/>
+<text x="1724" y="438" class="tbl-title">quality_issue (异常明细)</text>
+<rect x="1720" y="455" width="44" height="18" rx="3" fill="#fef3c7"/>
+<text x="1742" y="468" text-anchor="middle" class="fld-tag">PK</text>
+<text x="1774" y="468" class="fld-name">issue_id</text>
+<text x="2088" y="468" text-anchor="end" class="fld-type">BIGINT UNSIGNED</text>
+<rect x="1711" y="477" width="388" height="26" fill="#fff4e6"/>
+<rect x="1720" y="481" width="44" height="18" rx="3" fill="#dbeafe"/>
+<text x="1742" y="494" text-anchor="middle" class="fld-tag">FK</text>
+<text x="1774" y="494" class="fld-name">version_id</text>
+<text x="2088" y="494" text-anchor="end" class="fld-type">-&gt; dataset_version.version_id</text>
+<rect x="1720" y="507" width="44" height="18" rx="3" fill="#dbeafe"/>
+<text x="1742" y="520" text-anchor="middle" class="fld-tag">FK</text>
+<text x="1774" y="520" class="fld-name">rule_id</text>
+<text x="2088" y="520" text-anchor="end" class="fld-type">-&gt; quality_rule.rule_id</text>
+<rect x="1711" y="529" width="388" height="26" fill="#fff4e6"/>
+<rect x="1720" y="533" width="44" height="18" rx="3" fill="#dbeafe"/>
+<text x="1742" y="546" text-anchor="middle" class="fld-tag">FK</text>
+<text x="1774" y="546" class="fld-name">repaired_in_version_id</text>
+<text x="2088" y="546" text-anchor="end" class="fld-type">-&gt; dataset_version.version_id</text>
+<rect x="1720" y="559" width="44" height="18" rx="3" fill="#f1f5f9"/>
+<text x="1742" y="572" text-anchor="middle" class="fld-tag">CK</text>
+<text x="1774" y="572" class="fld-name">status</text>
+<text x="2088" y="572" text-anchor="end" class="fld-type">open/repaired/waived</text>
+<rect x="1711" y="581" width="388" height="26" fill="#fff4e6"/>
+<text x="1774" y="598" class="fld-name">sample_no</text>
+<text x="2088" y="598" text-anchor="end" class="fld-type">VARCHAR(64)</text>
+<rect x="1710" y="695" width="390" height="176" rx="8" fill="#ffffff" stroke="#d9480f" stroke-width="2"/>
+<path d="M 1710 703 Q 1710 695 1718 695 L 2092 695 Q 2100 695 2100 703 L 2100 731 L 1710 731 Z" fill="#d9480f"/>
+<text x="1724" y="718" class="tbl-title">repair_record (修复记录)</text>
+<rect x="1720" y="735" width="44" height="18" rx="3" fill="#fef3c7"/>
+<text x="1742" y="748" text-anchor="middle" class="fld-tag">PK</text>
+<text x="1774" y="748" class="fld-name">repair_id</text>
+<text x="2088" y="748" text-anchor="end" class="fld-type">BIGINT UNSIGNED</text>
+<rect x="1711" y="757" width="388" height="26" fill="#fff4e6"/>
+<rect x="1720" y="761" width="44" height="18" rx="3" fill="#dbeafe"/>
+<text x="1742" y="774" text-anchor="middle" class="fld-tag">FK</text>
+<text x="1774" y="774" class="fld-name">from_version_id</text>
+<text x="2088" y="774" text-anchor="end" class="fld-type">-&gt; dataset_version.version_id</text>
+<rect x="1720" y="787" width="44" height="18" rx="3" fill="#dbeafe"/>
+<text x="1742" y="800" text-anchor="middle" class="fld-tag">FK</text>
+<text x="1774" y="800" class="fld-name">to_version_id</text>
+<text x="2088" y="800" text-anchor="end" class="fld-type">-&gt; dataset_version.version_id</text>
+<rect x="1711" y="809" width="388" height="26" fill="#fff4e6"/>
+<rect x="1720" y="813" width="44" height="18" rx="3" fill="#dbeafe"/>
+<text x="1742" y="826" text-anchor="middle" class="fld-tag">UK/FK</text>
+<text x="1774" y="826" class="fld-name">issue_id</text>
+<text x="2088" y="826" text-anchor="end" class="fld-type">-&gt; quality_issue.issue_id (1:1)</text>
+<rect x="1720" y="839" width="44" height="18" rx="3" fill="#dbeafe"/>
+<text x="1742" y="852" text-anchor="middle" class="fld-tag">FK</text>
+<text x="1774" y="852" class="fld-name">operator_id</text>
+<text x="2088" y="852" text-anchor="end" class="fld-type">-&gt; sys_user.user_id</text>
+<rect x="1710" y="960" width="390" height="202" rx="8" fill="#ffffff" stroke="#7048e8" stroke-width="2"/>
+<path d="M 1710 968 Q 1710 960 1718 960 L 2092 960 Q 2100 960 2100 968 L 2100 996 L 1710 996 Z" fill="#7048e8"/>
+<text x="1724" y="983" class="tbl-title">experiment (科研实验)</text>
+<rect x="1720" y="1000" width="44" height="18" rx="3" fill="#fef3c7"/>
+<text x="1742" y="1013" text-anchor="middle" class="fld-tag">PK</text>
+<text x="1774" y="1013" class="fld-name">experiment_id</text>
+<text x="2088" y="1013" text-anchor="end" class="fld-type">BIGINT UNSIGNED</text>
+<rect x="1711" y="1022" width="388" height="26" fill="#f3f0ff"/>
+<rect x="1720" y="1026" width="44" height="18" rx="3" fill="#dbeafe"/>
+<text x="1742" y="1039" text-anchor="middle" class="fld-tag">FK</text>
+<text x="1774" y="1039" class="fld-name">project_id</text>
+<text x="2088" y="1039" text-anchor="end" class="fld-type">-&gt; project.project_id</text>
+<rect x="1720" y="1052" width="44" height="18" rx="3" fill="#dbeafe"/>
+<text x="1742" y="1065" text-anchor="middle" class="fld-tag">FK</text>
+<text x="1774" y="1065" class="fld-name">version_id</text>
+<text x="2088" y="1065" text-anchor="end" class="fld-type">-&gt; dataset_version (released)</text>
+<rect x="1711" y="1074" width="388" height="26" fill="#f3f0ff"/>
+<rect x="1720" y="1078" width="44" height="18" rx="3" fill="#f1f5f9"/>
+<text x="1742" y="1091" text-anchor="middle" class="fld-tag">UK</text>
+<text x="1774" y="1091" class="fld-name">name</text>
+<text x="2088" y="1091" text-anchor="end" class="fld-type">VARCHAR(128)</text>
+<text x="1774" y="1117" class="fld-name">status</text>
+<text x="2088" y="1117" text-anchor="end" class="fld-type">running/completed/failed</text>
+<rect x="1711" y="1126" width="388" height="26" fill="#f3f0ff"/>
+<rect x="1720" y="1130" width="44" height="18" rx="3" fill="#dbeafe"/>
+<text x="1742" y="1143" text-anchor="middle" class="fld-tag">FK</text>
+<text x="1774" y="1143" class="fld-name">created_by</text>
+<text x="2088" y="1143" text-anchor="end" class="fld-type">-&gt; sys_user.user_id</text>
+<rect x="1100" y="1125" width="400" height="150" rx="8" fill="#ffffff" stroke="#7048e8" stroke-width="2"/>
+<path d="M 1100 1133 Q 1100 1125 1108 1125 L 1492 1125 Q 1500 1125 1500 1133 L 1500 1161 L 1100 1161 Z" fill="#7048e8"/>
+<text x="1114" y="1148" class="tbl-title">experiment_metric (行式指标)</text>
+<rect x="1110" y="1165" width="44" height="18" rx="3" fill="#fef3c7"/>
+<text x="1132" y="1178" text-anchor="middle" class="fld-tag">PK/FK</text>
+<text x="1164" y="1178" class="fld-name">experiment_id</text>
+<text x="1488" y="1178" text-anchor="end" class="fld-type">-&gt; experiment.experiment_id</text>
+<rect x="1101" y="1187" width="398" height="26" fill="#f3f0ff"/>
+<rect x="1110" y="1191" width="44" height="18" rx="3" fill="#fef3c7"/>
+<text x="1132" y="1204" text-anchor="middle" class="fld-tag">PK</text>
+<text x="1164" y="1204" class="fld-name">metric_name</text>
+<text x="1488" y="1204" text-anchor="end" class="fld-type">VARCHAR(64)</text>
+<rect x="1110" y="1217" width="44" height="18" rx="3" fill="#fef3c7"/>
+<text x="1132" y="1230" text-anchor="middle" class="fld-tag">PK</text>
+<text x="1164" y="1230" class="fld-name">split</text>
+<text x="1488" y="1230" text-anchor="end" class="fld-type">ENUM(&#x27;train&#x27;,&#x27;val&#x27;,&#x27;test&#x27;)</text>
+<rect x="1101" y="1239" width="398" height="26" fill="#f3f0ff"/>
+<text x="1164" y="1256" class="fld-name">metric_value</text>
+<text x="1488" y="1256" text-anchor="end" class="fld-type">DECIMAL(10,4)</text>
+</svg>
