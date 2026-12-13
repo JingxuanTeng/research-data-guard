@@ -43,6 +43,14 @@
             <el-icon><Share /></el-icon>
             <span>血缘追踪</span>
           </el-menu-item>
+          <el-menu-item index="/dashboard">
+            <el-icon><Odometer /></el-icon>
+            <span>数据看板</span>
+          </el-menu-item>
+          <el-menu-item index="/audit">
+            <el-icon><Document /></el-icon>
+            <span>审计日志</span>
+          </el-menu-item>
         </el-menu>
       </el-aside>
       <el-main class="app-main">

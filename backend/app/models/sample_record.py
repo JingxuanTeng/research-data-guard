@@ -12,7 +12,7 @@ class SampleRecord(Base):
     sample_no: Mapped[str] = mapped_column(String(64), nullable=False)
     image_path: Mapped[str | None] = mapped_column(String(255))
     label: Mapped[str | None] = mapped_column(String(32))
-    bbox_json: Mapped[dict | None] = mapped_column(JSON)
+    bbox_json: Mapped[dict | list | None] = mapped_column(JSON)
     is_valid: Mapped[int] = mapped_column(SmallInteger, default=1)
 
     version: Mapped["DatasetVersion"] = relationship(back_populates="samples")

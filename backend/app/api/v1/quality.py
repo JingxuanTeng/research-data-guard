@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import get_current_user
+from app.core.permissions import require_version_role
 from app.models.sys_user import SysUser
 from app.models.quality_rule import QualityIssue
 from app.schemas.quality import QualityIssueOut
@@ -41,6 +42,10 @@ def waive_issue(issue_id: int, reason: str, db: Session = Depends(get_db), user:
     i = db.query(QualityIssue).filter(QualityIssue.issue_id == issue_id).first()
     if not i:
         raise HTTPException(status_code=404, detail="异常不存在")
+    if i.status != "open":
+        raise HTTPException(status_code=409, detail=f"异常状态为{i.status}，无法豁免")
+    # 豁免意味着放行质量风险，需要 reviewer 及以上
+    require_version_role(db, user, i.version_id, "reviewer")
     i.status = "waived"
     i.detail = f"{i.detail} | 豁免原因: {reason}" if i.detail else f"豁免原因: {reason}"
     db.commit()

@@ -30,6 +30,19 @@ class SchemaOut(BaseModel):
         from_attributes = True
 
 
+class SchemaCreate(BaseModel):
+    field_name: str
+    field_type: str = "string"
+    required: int = 0
+    allowed_values: str | None = None
+
+
+class SchemaUpdate(BaseModel):
+    field_type: str | None = None
+    required: int | None = None
+    allowed_values: str | None = None
+
+
 class QualityRuleCreate(BaseModel):
     dataset_id: int
     rule_name: str

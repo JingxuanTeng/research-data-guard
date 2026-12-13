@@ -1,7 +1,10 @@
 <template>
   <div>
     <div class="page-card">
-      <h2>版本时间线</h2>
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <h2>版本时间线</h2>
+        <el-button type="primary" :disabled="versions.length < 2" @click="openCompare">版本对比</el-button>
+      </div>
       <el-timeline style="margin-top:24px">
         <el-timeline-item
           v-for="v in versions"
@@ -23,26 +26,122 @@
               </div>
               <div>
                 <el-button size="small" @click="$router.push(`/versions/${v.version_id}/issues`)">质检看板</el-button>
+                <el-button size="small" link type="primary" @click="exportVersion(v)">导出CSV</el-button>
                 <el-button v-if="v.status === 'draft'" size="small" type="success" @click="$router.push(`/versions/${v.version_id}/publish`)">发布</el-button>
+                <el-button
+                  v-if="v.status !== 'archived'"
+                  size="small"
+                  type="warning"
+                  plain
+                  @click="archiveVersion(v)"
+                >归档</el-button>
               </div>
             </div>
           </el-card>
         </el-timeline-item>
       </el-timeline>
+
+      <!-- 版本对比弹窗 -->
+      <el-dialog v-model="compareVisible" title="版本对比" width="760px">
+        <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="color:#666">对比前</span>
+            <el-select v-model="versionA" placeholder="选择版本" style="width:180px" @change="resetDiff">
+              <el-option
+                v-for="v in versions"
+                :key="v.version_id"
+                :label="`${v.version_no}（${v.status}）`"
+                :value="v.version_id"
+                :disabled="v.version_id === versionB"
+              />
+            </el-select>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="color:#666">对比后</span>
+            <el-select v-model="versionB" placeholder="选择版本" style="width:180px" @change="resetDiff">
+              <el-option
+                v-for="v in versions"
+                :key="v.version_id"
+                :label="`${v.version_no}（${v.status}）`"
+                :value="v.version_id"
+                :disabled="v.version_id === versionA"
+              />
+            </el-select>
+          </div>
+          <el-button type="primary" :loading="diffLoading" @click="runDiff">开始对比</el-button>
+        </div>
+
+        <el-table
+          v-if="diffDone"
+          :data="diffRows"
+          v-loading="diffLoading"
+          stripe
+          style="margin-top:16px"
+        >
+          <el-table-column prop="diff_type" label="差异类型" width="110">
+            <template #default="{ row }">
+              <el-tag :type="diffTagType(row.diff_type)" size="small">{{ row.diff_type }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="sample_no" label="样本编号" width="140" />
+          <el-table-column label="对比前 label" min-width="150">
+            <template #default="{ row }">{{ formatLabel(row.label_a) }}</template>
+          </el-table-column>
+          <el-table-column label="对比后 label" min-width="150">
+            <template #default="{ row }">{{ formatLabel(row.label_b) }}</template>
+          </el-table-column>
+          <template #empty>
+            <div style="color:#999;padding:8px 0">两个版本样本完全一致</div>
+          </template>
+        </el-table>
+        <div v-else-if="diffLoading" v-loading="true" style="height:80px;margin-top:16px"></div>
+
+        <template #footer>
+          <el-button @click="compareVisible = false">关闭</el-button>
+        </template>
+      </el-dialog>
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import api from '../api'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 
 const route = useRoute()
 const versions = ref([])
 
+// 版本对比弹窗状态
+const compareVisible = ref(false)
+const versionA = ref(null)
+const versionB = ref(null)
+const diffRows = ref([])
+const diffLoading = ref(false)
+const diffDone = ref(false)
+
 const formatDate = (d) => d ? new Date(d).toLocaleString('zh-CN') : '-'
+
+/** label 为空时占位显示 */
+const formatLabel = (label) => (label === null || label === undefined || label === '') ? '-' : label
+
+/** 差异类型对应的 el-tag 颜色：added 绿 / removed 红 / changed 橙 */
+const diffTagType = (diffType) => {
+  if (diffType === 'added') return 'success'
+  if (diffType === 'removed') return 'danger'
+  if (diffType === 'changed') return 'warning'
+  return 'info'
+}
+
+/** 按创建时间倒序（时间相同则按版本ID倒序），用于默认选中最新两个版本 */
+const versionsDesc = computed(() => {
+  return versions.value.slice().sort((a, b) => {
+    const diff = new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    if (diff !== 0) return diff
+    return Number(b.version_id) - Number(a.version_id)
+  })
+})
 
 const fetchVersions = async () => {
   try {
@@ -52,5 +151,88 @@ const fetchVersions = async () => {
     ElMessage.error('加载版本列表失败')
   }
 }
+
+/** 打开对比弹窗：对比前 = 较早版本，对比后 = 最新版本 */
+const openCompare = () => {
+  if (versions.value.length < 2) {
+    ElMessage.warning('当前数据集版本不足两个，无法对比')
+    return
+  }
+  const desc = versionsDesc.value
+  versionA.value = desc[1].version_id
+  versionB.value = desc[0].version_id
+  diffRows.value = []
+  diffDone.value = false
+  compareVisible.value = true
+}
+
+/** 切换版本后清空上一次对比结果，避免展示过期数据 */
+const resetDiff = () => {
+  diffRows.value = []
+  diffDone.value = false
+}
+
+/** 执行版本对比 */
+const runDiff = async () => {
+  if (!versionA.value || !versionB.value) {
+    ElMessage.warning('请选择要对比的两个版本')
+    return
+  }
+  if (versionA.value === versionB.value) {
+    ElMessage.warning('不能选择同一个版本进行对比')
+    return
+  }
+  diffLoading.value = true
+  try {
+    const res = await api.get('/versions/diff', {
+      params: { a: versionA.value, b: versionB.value },
+    })
+    diffRows.value = res.data.data || []
+    diffDone.value = true
+  } catch (e) {
+    diffRows.value = []
+    diffDone.value = false
+    ElMessage.error('版本对比失败')
+  } finally {
+    diffLoading.value = false
+  }
+}
+
+/** 导出该版本样本为 CSV（带 token，故用 blob 下载） */
+const exportVersion = async (v) => {
+  try {
+    const res = await api.get(`/versions/${v.version_id}/export`, { responseType: 'blob' })
+    const url = URL.createObjectURL(new Blob([res.data], { type: 'text/csv;charset=utf-8' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${v.version_no}-samples.csv`
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+    ElMessage.success(`已导出 ${v.version_no} 样本`)
+  } catch (e) {
+    ElMessage.error('导出失败')
+  }
+}
+
+/** 归档版本（owner 权限，归档后不再参与发布与实验引用） */
+const archiveVersion = async (v) => {
+  try {
+    await ElMessageBox.confirm(
+      `确认归档版本 ${v.version_no}？归档后样本快照保留，但不再参与发布与实验引用。`,
+      '归档确认',
+      { type: 'warning' }
+    )
+  } catch (e) { return }
+  try {
+    await api.post(`/versions/${v.version_id}/archive`)
+    ElMessage.success(`版本 ${v.version_no} 已归档`)
+    await fetchVersions()
+  } catch (e) {
+    ElMessage.error(e.response?.data?.detail || '归档失败（需要 owner 权限）')
+  }
+}
+
 onMounted(fetchVersions)
 </script>

@@ -46,10 +46,11 @@ ALTER TABLE experiment_metric AUTO_INCREMENT = 1;
 -- ============================================================
 -- 1. 用户
 -- ============================================================
+-- 密码明文与账号一致：admin/admin, alice/alice123, bob/bob123（bcrypt cost=12 真实哈希）
 INSERT INTO sys_user (username, password, display_name, role) VALUES
-('admin', '$2b$12$placeholder_hash_for_admin', '管理员', 'admin'),
-('alice', '$2b$12$placeholder_hash_for_alice', 'Alice', 'member'),
-('bob',   '$2b$12$placeholder_hash_for_bob',   'Bob',   'member');
+('admin', '$2b$12$VNLdIQ/RnnweBR9hphFSZeG/j4G.78vwBRepYqWgEv9dIyUur0FpS', '管理员', 'admin'),
+('alice', '$2b$12$iaaMHnDLoeVGjz4eA29LPOAkJR8oOXAEuimnl.zMuq5NeGB9oPgBG', 'Alice', 'member'),
+('bob',   '$2b$12$HgaBEJ0HFMU.7NWzWO2beOEYvY6PYMKs2ZlVMPr9.zHu7D/KOc1Se', 'Bob',   'member');
 
 -- ============================================================
 -- 2. 项目

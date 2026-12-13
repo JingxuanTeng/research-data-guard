@@ -9,6 +9,7 @@
         :show-file-list="false"
         accept=".csv"
         :http-request="handleUpload"
+        :disabled="uploading"
       >
         <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
         <div class="el-upload__text">拖拽CSV文件到此处或 <em>点击上传</em></div>
@@ -16,6 +17,7 @@
           <div class="el-upload__tip">错误表头将返回422，不入库</div>
         </template>
       </el-upload>
+      <div v-if="uploading" style="margin-top:12px;color:#999">正在上传并预检…</div>
     </div>
 
     <div class="page-card" v-if="precheckResult">
@@ -41,21 +43,68 @@
         <el-table-column prop="status" label="状态" width="100" />
       </el-table>
     </div>
+
+    <div class="page-card" v-if="batchId">
+      <h3>创建数据版本</h3>
+      <p style="color:#999;margin:8px 0 16px">
+        预检通过的批次可以固化为一个 draft 版本（样本入库由数据库存储过程完成，自动去重）。
+        创建后可在版本时间线里执行质检、修复与发布。
+      </p>
+      <el-form :inline="true">
+        <el-form-item label="版本号">
+          <el-input v-model="versionNo" placeholder="如 V1.2" style="width:160px" />
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" :loading="creating" @click="createVersion">创建版本</el-button>
+          <el-button @click="$router.push(`/datasets/${route.params.id}/versions`)">去版本时间线</el-button>
+        </el-form-item>
+      </el-form>
+      <el-alert v-if="createError" :title="createError" type="error" show-icon :closable="false" style="margin-top:8px" />
+    </div>
   </div>
 </template>
 
 <script setup>
 import { ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import api from '../api'
 import { ElMessage } from 'element-plus'
 
 const route = useRoute()
+const router = useRouter()
 const precheckResult = ref(null)
 const precheckLoading = ref(false)
+const uploading = ref(false)
+const creating = ref(false)
+const batchId = ref(null)
+const versionNo = ref('')
+const createError = ref('')
+
+const suggestVersionNo = async () => {
+  try {
+    const res = await api.get(`/versions/dataset/${route.params.id}`)
+    const versions = res.data.data || []
+    let best = null
+    versions.forEach((v) => {
+      const m = /^V(\d+)\.(\d+)$/.exec(v.version_no || '')
+      if (!m) return
+      const major = Number(m[1])
+      const minor = Number(m[2])
+      if (!best || major > best.major || (major === best.major && minor > best.minor)) {
+        best = { major, minor }
+      }
+    })
+    versionNo.value = best ? `V${best.major}.${best.minor + 1}` : 'V1.0'
+  } catch (e) {
+    versionNo.value = 'V1.0'
+  }
+}
 
 const handleUpload = async (options) => {
   precheckLoading.value = true
+  uploading.value = true
+  createError.value = ''
+  batchId.value = null
   const formData = new FormData()
   formData.append('file', options.file)
   try {
@@ -64,17 +113,44 @@ const handleUpload = async (options) => {
     })
     if (res.data.code === 0) {
       precheckResult.value = res.data.data.precheck
+      batchId.value = res.data.data.batch?.batch_id || null
       ElMessage.success(`导入成功，共${precheckResult.value.total_rows}行`)
+      await suggestVersionNo()
     }
   } catch (e) {
     if (e.response?.status === 422) {
       ElMessage.error(`表头不匹配：${e.response.data.detail}`)
       precheckResult.value = { valid: false, total_rows: 0, issues: [], error_msg: e.response.data.detail }
+    } else if (e.response?.status === 409) {
+      ElMessage.warning(e.response.data.detail || '该文件已导入过')
+      precheckResult.value = null
     } else {
       ElMessage.error('导入失败')
     }
   } finally {
     precheckLoading.value = false
+    uploading.value = false
+  }
+}
+
+const createVersion = async () => {
+  if (!/^V\d+\.\d+$/.test(versionNo.value)) {
+    createError.value = '版本号格式应为 V1.0 这样的形式'
+    return
+  }
+  creating.value = true
+  createError.value = ''
+  try {
+    const res = await api.post(`/imports/${route.params.id}/create-version`, null, {
+      params: { batch_id: batchId.value, version_no: versionNo.value },
+    })
+    const data = res.data.data
+    ElMessage.success(`版本 ${data.version_no} 创建成功，共 ${data.sample_count} 条样本`)
+    router.push(`/versions/${data.version_id}/issues`)
+  } catch (e) {
+    createError.value = e.response?.data?.detail || '创建版本失败'
+  } finally {
+    creating.value = false
   }
 }
 </script>

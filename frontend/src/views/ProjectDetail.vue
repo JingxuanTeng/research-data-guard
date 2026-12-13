@@ -30,6 +30,7 @@
         </div>
       </el-col>
     </el-row>
+
     <div class="page-card">
       <h3 style="margin-bottom:16px">数据集列表</h3>
       <el-table :data="datasets" stripe>
@@ -44,18 +45,98 @@
         </el-table-column>
       </el-table>
     </div>
+
+    <div class="page-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+        <h3>项目成员</h3>
+        <div style="display:flex;gap:8px;align-items:center">
+          <el-select v-model="newMember.user_id" placeholder="选择用户" filterable style="width:180px">
+            <el-option
+              v-for="u in candidates"
+              :key="u.user_id"
+              :label="`${u.display_name}（${u.username}）`"
+              :value="u.user_id"
+              :disabled="memberIds.includes(u.user_id)"
+            />
+          </el-select>
+          <el-select v-model="newMember.role" style="width:130px">
+            <el-option label="editor 编辑" value="editor" />
+            <el-option label="reviewer 审核" value="reviewer" />
+            <el-option label="viewer 只读" value="viewer" />
+          </el-select>
+          <el-button type="primary" :loading="adding" @click="addMember">添加成员</el-button>
+        </div>
+      </div>
+
+      <el-table :data="members" stripe>
+        <el-table-column label="成员" width="200">
+          <template #default="{ row }">
+            {{ userName(row.user_id) }}
+            <el-tag v-if="row.user_id === project.owner_id" type="warning" size="small" style="margin-left:6px">所有者</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="角色" width="180">
+          <template #default="{ row }">
+            <el-select
+              :model-value="row.role"
+              size="small"
+              :disabled="row.user_id === project.owner_id"
+              @change="(v) => changeRole(row, v)"
+            >
+              <el-option label="owner" value="owner" />
+              <el-option label="editor" value="editor" />
+              <el-option label="reviewer" value="reviewer" />
+              <el-option label="viewer" value="viewer" />
+            </el-select>
+          </template>
+        </el-table-column>
+        <el-table-column prop="joined_at" label="加入时间" width="180">
+          <template #default="{ row }">{{ formatDate(row.joined_at) }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="110">
+          <template #default="{ row }">
+            <el-button
+              size="small"
+              type="danger"
+              link
+              :disabled="row.user_id === project.owner_id"
+              @click="removeMember(row)"
+            >移除</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <el-alert
+        type="info"
+        :closable="false"
+        show-icon
+        style="margin-top:12px"
+        title="角色权限：viewer 只读 → reviewer 可发布/豁免 → editor 可上传/建版本/修复 → owner 可管理成员"
+      />
+    </div>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import api from '../api'
+import { ElMessage, ElMessageBox } from 'element-plus'
 
 const route = useRoute()
 const project = ref({})
 const datasets = ref([])
+const members = ref([])
+const candidates = ref([])
 const stats = ref({ datasets: 0, versions: 0, openIssues: 0, experiments: 0 })
+const newMember = ref({ user_id: null, role: 'editor' })
+const adding = ref(false)
+
+const memberIds = computed(() => members.value.map((m) => m.user_id))
+const userName = (id) => {
+  const u = candidates.value.find((x) => x.user_id === id)
+  return u ? `${u.display_name}（${u.username}）` : `用户#${id}`
+}
+const formatDate = (v) => (v ? String(v).replace('T', ' ').slice(0, 19) : '-')
 
 const fetchData = async () => {
   const pid = route.params.id
@@ -68,9 +149,74 @@ const fetchData = async () => {
     datasets.value = dRes.data.data || []
     stats.value.datasets = datasets.value.length
   } catch (e) {
-    console.error('加载失败', e)
+    ElMessage.error('加载项目失败')
   }
 }
 
-onMounted(fetchData)
+const fetchMembers = async () => {
+  try {
+    const res = await api.get(`/projects/${route.params.id}/members`)
+    members.value = res.data.data || []
+  } catch (e) {
+    members.value = []
+  }
+}
+
+const fetchCandidates = async () => {
+  try {
+    const res = await api.get('/auth/users')
+    candidates.value = res.data.data || []
+  } catch (e) {
+    candidates.value = []
+  }
+}
+
+const addMember = async () => {
+  if (!newMember.value.user_id) {
+    ElMessage.warning('请选择用户')
+    return
+  }
+  adding.value = true
+  try {
+    await api.post(`/projects/${route.params.id}/members`, {
+      user_id: newMember.value.user_id,
+      role: newMember.value.role,
+    })
+    ElMessage.success('成员已添加')
+    newMember.value = { user_id: null, role: 'editor' }
+    await fetchMembers()
+  } catch (e) {
+    ElMessage.error(e.response?.data?.detail || '添加成员失败')
+  } finally {
+    adding.value = false
+  }
+}
+
+const changeRole = async (row, role) => {
+  try {
+    await api.put(`/projects/${route.params.id}/members/${row.user_id}`, { role })
+    ElMessage.success('角色已更新')
+    await fetchMembers()
+  } catch (e) {
+    ElMessage.error(e.response?.data?.detail || '修改角色失败')
+    await fetchMembers()
+  }
+}
+
+const removeMember = async (row) => {
+  try {
+    await ElMessageBox.confirm(`确认将 ${userName(row.user_id)} 移出项目？`, '提示', { type: 'warning' })
+  } catch (e) { return }
+  try {
+    await api.delete(`/projects/${route.params.id}/members/${row.user_id}`)
+    ElMessage.success('成员已移除')
+    await fetchMembers()
+  } catch (e) {
+    ElMessage.error(e.response?.data?.detail || '移除失败')
+  }
+}
+
+onMounted(async () => {
+  await Promise.all([fetchData(), fetchMembers(), fetchCandidates()])
+})
 </script>

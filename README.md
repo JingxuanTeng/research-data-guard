@@ -29,14 +29,20 @@ research-data-guard/
 │   │   ├── 03_view.sql         # 3 个视图（血缘边/版本摘要/实验对比）
 │   │   ├── 04_proc.sql         # 2 个存储过程（发布/对比）
 │   │   ├── 05_trigger.sql      # 5 个触发器（计数维护/回写/审计）
-│   │   └── 06_seed.sql         # 种子数据（答辩演示）
+│   │   ├── 06_seed.sql         # 种子数据（答辩演示）
+│   │   ├── 07_enhance.sql      # 增强：内容持久化/样本数触发器/4 过程/2 函数/3 视图/索引
+│   │   ├── 08_admin.sql        # 运维：最小权限账号 + 审计归档事件
+│   │   ├── 09_partition_audit.sql  # 归档冷表按年分区
+│   │   └── 10_governance.sql   # 治理：归档版本约束放宽 + 审计动作索引
 │   ├── app/
 │   │   ├── core/               # 配置、数据库、安全、依赖
 │   │   ├── models/             # ORM 模型（16 表）
 │   │   ├── schemas/            # Pydantic DTO
 │   │   ├── api/v1/             # 10 个 Router 模块
 │   │   └── main.py             # FastAPI 入口
-│   ├── requirements.txt
+│   ├── requirements.txt        # 运行依赖
+│   ├── requirements-dev.txt    # 测试依赖（pytest/httpx）
+│   ├── tests/                  # pytest 测试
 │   └── .env
 └── frontend/
     ├── src/
@@ -61,6 +67,10 @@ mysql -u root -p < backend/sql/03_view.sql
 mysql -u root -p < backend/sql/04_proc.sql
 mysql -u root -p < backend/sql/05_trigger.sql
 mysql -u root -p < backend/sql/06_seed.sql
+mysql -u root -p < backend/sql/07_enhance.sql
+mysql -u root -p < backend/sql/08_admin.sql
+mysql -u root -p < backend/sql/09_partition_audit.sql
+mysql -u root -p < backend/sql/10_governance.sql
 ```
 
 ### 2. 后端
@@ -92,3 +102,82 @@ npm run dev
 ## 答辩演示链路
 
 导入 CSV → 质检（异常检出）→ 发布 V1.0 → 实验 E1 → 修复异常 → 生成 V1.1 → 实验 E2 → 实验对比 → 血缘追踪
+
+## 数据库能力清单（07~09 脚本新增）
+
+**存储过程 7 个**
+
+| 过程 | 作用 | 关键设计 |
+|------|------|---------|
+| `sp_publish_version` | 发布版本 | `SELECT ... FOR UPDATE` 行锁 + 三条校验 + SIGNAL 中断 |
+| `sp_compare_experiment` | 实验指标对比 | 自连接取同名指标，`NULLIF` 防除零 |
+| `sp_create_version_from_batch` | 批次建版本 | `JSON_TABLE` 展开行数组 → 窗口函数去重 → 写 `sample_record`，单事务 |
+| `sp_run_quality_check` | 版本质检 | 集合式 `INSERT ... SELECT`，幂等（先清 open 再重算） |
+| `sp_version_diff` | 两版本差异 | `LEFT JOIN` 双向 + `<=>` 判等，输出新增/删除/变更 |
+| `sp_archive_audit` | 归档审计 | 搬运到 `audit_log_archive` 后删除，返回水位数 |
+| `sp_archive_audit_job` | 归档作业 | 无结果集版本，供 EVENT 调度调用 |
+
+**函数 2 个**：`fn_issue_rate`（版本异常率）、`fn_version_root`（版本链回溯，带环保护）
+
+**视图 6 个**：`v_lineage_edge` / `v_version_summary` / `v_experiment_compare` / `v_quality_dashboard`（异常分布与异常率）/ `v_version_metric_trend`（窗口函数 LAG 算环差）/ `v_project_overview`
+
+**触发器 8 个**：异常计数增删改维护、修复回写、实验审计，新增 `sample_record` 增删改后按 `COUNT(*)` 重算 `sample_count`（避免应用层漏写导致与明细不一致）
+
+**索引与性能**：新增 `idx_issue_list(version_id,status,severity,detected_at)` 后，质检列表查询由 `Using filesort` 变为 `Backward index scan`（`EXPLAIN` 可验证）
+
+**运维**：`rdg_app`（业务 DML + 过程执行）/ `rdg_ro`（只读 + 只读过程）最小权限账号；EVENT `ev_archive_audit` 每日归档 90 天前审计；归档冷表按年 RANGE 分区（MySQL 8 的 InnoDB 不支持带外键分区，故热表保留外键、冷表分区，可用 `DROP PARTITION` 秒级清理）
+
+## 统计接口
+
+| 接口 | 说明 |
+|------|------|
+| `GET /api/v1/stats/quality-dashboard` | 质检看板（视图 `v_quality_dashboard`） |
+| `GET /api/v1/stats/metric-trend` | 指标趋势与环比增量（视图 `v_version_metric_trend`） |
+| `GET /api/v1/stats/project-overview` | 项目概览（视图 `v_project_overview`） |
+| `GET /api/v1/stats/versions/{id}/issue-rate` | 版本异常率（函数 `fn_issue_rate`） |
+| `GET /api/v1/versions/diff?a=&b=` | 版本样本差异（过程 `sp_version_diff`） |
+| `GET /api/v1/stats/export` | 质检看板导出 CSV |
+| `GET /api/v1/versions/{id}/export` | 版本样本导出 CSV（UTF-8 BOM，Excel 不乱码） |
+
+## 权限模型（RBAC）
+
+`project_member.role` 由后端 `require_*_role` 依赖强制校验，系统管理员直接放行。
+
+| 操作 | 最低角色 |
+|------|---------|
+| 浏览项目/数据集/版本/异常 | 项目成员（viewer） |
+| 上传 CSV、建版本、执行质检、修复数据、配置字段与规则 | editor |
+| 发布版本、豁免异常 | reviewer |
+| 归档版本、成员增删改 | owner |
+
+演示账号在项目「无人车障碍物识别」中的角色：`admin`（系统管理员，全放行）、`alice`（editor）、`bob`（reviewer）。
+可用 `alice` 上传/修复、`bob` 发布/豁免来现场演示权限边界（越权返回 403）。
+
+## 治理与协作接口
+
+| 接口 | 说明 |
+|------|------|
+| `POST /api/v1/imports/{ds}/create-version?batch_id=&version_no=` | 把导入批次固化为 draft 版本（`JSON_TABLE` 展开入库） |
+| `POST /api/v1/repairs/batch` | 批量修复多条 open 异常，单事务生成一个新版本 |
+| `POST /api/v1/versions/{id}/archive` | 归档版本（保留快照，不再参与发布/实验引用） |
+| `DELETE /api/v1/projects/{id}/members/{uid}` | 移除成员（所有者不可移除） |
+| `PUT /api/v1/projects/{id}/members/{uid}` | 调整成员角色 |
+| `GET /api/v1/auth/users` | 成员选择下拉（不含密码哈希） |
+| `GET /api/v1/audit?entity_type=&entity_id=&limit=` | 审计日志（触发器自动写入） |
+
+## 测试与部署
+
+```bash
+# 单元 + 接口冒烟测试（只读，不会污染演示数据）
+cd backend
+pip install -r requirements-dev.txt
+python -m pytest tests -q      # 51 passed
+
+# 容器化一键启动（MySQL 自动执行 01→10 脚本）
+docker compose up -d --build
+# 前端 http://localhost:8080   接口文档 http://localhost:8000/docs
+```
+
+CI（`.github/workflows/ci.yml`）：MySQL 8 服务容器 → 按序初始化库 → pytest；前端 `npm ci` + `vite build`。
+
+> 说明：本机开发用 `.env` 里的 `rdg_app` 最小权限账号；容器部署用 `rdg_app@'%'`（由 `08_admin.sql` 创建），因为容器间连接不走 localhost。

@@ -3,13 +3,19 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import get_current_user
+from app.core.permissions import require_project_role, require_dataset_role
 from app.models.sys_user import SysUser
 from app.models.dataset import Dataset, DatasetSchema
 from app.models.quality_rule import QualityRule
-from app.schemas.dataset import DatasetCreate, DatasetOut, SchemaOut, QualityRuleCreate, QualityRuleOut
+from app.schemas.dataset import (
+    DatasetCreate, DatasetOut, SchemaOut, SchemaCreate, SchemaUpdate,
+    QualityRuleCreate, QualityRuleOut,
+)
 from app.schemas.common import success
 
 router = APIRouter(prefix="/datasets", tags=["数据集"])
+
+FIELD_TYPES = {"string", "number", "json", "label"}
 
 
 @router.get("")
@@ -23,6 +29,7 @@ def list_datasets(project_id: int | None = None, db: Session = Depends(get_db), 
 
 @router.post("")
 def create_dataset(req: DatasetCreate, db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
+    require_project_role(db, user, req.project_id, "editor")
     d = Dataset(project_id=req.project_id, name=req.name, description=req.description)
     db.add(d)
     db.commit()
@@ -43,8 +50,66 @@ def get_schema(dataset_id: int, db: Session = Depends(get_db), user: SysUser = D
     return success(data=[SchemaOut.model_validate(s).model_dump() for s in schemas])
 
 
+@router.post("/{dataset_id}/schema")
+def add_schema_field(dataset_id: int, req: SchemaCreate, db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
+    """新增字段字典。字段名在数据集内唯一，类型受 ENUM 约束。"""
+    if not db.query(Dataset).filter(Dataset.dataset_id == dataset_id).first():
+        raise HTTPException(status_code=404, detail="数据集不存在")
+    require_dataset_role(db, user, dataset_id, "editor")
+    if req.field_type not in FIELD_TYPES:
+        raise HTTPException(status_code=422, detail=f"字段类型非法，可选: {sorted(FIELD_TYPES)}")
+    if db.query(DatasetSchema).filter(
+        DatasetSchema.dataset_id == dataset_id, DatasetSchema.field_name == req.field_name
+    ).first():
+        raise HTTPException(status_code=409, detail=f"字段{req.field_name}已存在")
+
+    s = DatasetSchema(
+        dataset_id=dataset_id, field_name=req.field_name, field_type=req.field_type,
+        required=req.required, allowed_values=req.allowed_values,
+    )
+    db.add(s)
+    db.commit()
+    return success(data=SchemaOut.model_validate(s).model_dump())
+
+
+@router.put("/{dataset_id}/schema/{schema_id}")
+def update_schema_field(dataset_id: int, schema_id: int, req: SchemaUpdate,
+                        db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
+    s = db.query(DatasetSchema).filter(
+        DatasetSchema.schema_id == schema_id, DatasetSchema.dataset_id == dataset_id).first()
+    if not s:
+        raise HTTPException(status_code=404, detail="字段不存在")
+    require_dataset_role(db, user, dataset_id, "editor")
+    if req.field_type is not None:
+        if req.field_type not in FIELD_TYPES:
+            raise HTTPException(status_code=422, detail=f"字段类型非法，可选: {sorted(FIELD_TYPES)}")
+        s.field_type = req.field_type
+    if req.required is not None:
+        s.required = req.required
+    if req.allowed_values is not None:
+        s.allowed_values = req.allowed_values
+    db.commit()
+    return success(data=SchemaOut.model_validate(s).model_dump())
+
+
+@router.delete("/{dataset_id}/schema/{schema_id}")
+def delete_schema_field(dataset_id: int, schema_id: int,
+                        db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
+    s = db.query(DatasetSchema).filter(
+        DatasetSchema.schema_id == schema_id, DatasetSchema.dataset_id == dataset_id).first()
+    if not s:
+        raise HTTPException(status_code=404, detail="字段不存在")
+    require_dataset_role(db, user, dataset_id, "editor")
+    db.delete(s)
+    db.commit()
+    return success(data={"deleted": schema_id})
+
+
 @router.post("/{dataset_id}/rules")
 def add_rule(dataset_id: int, req: QualityRuleCreate, db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
+    if not db.query(Dataset).filter(Dataset.dataset_id == dataset_id).first():
+        raise HTTPException(status_code=404, detail="数据集不存在")
+    require_dataset_role(db, user, dataset_id, "editor")
     r = QualityRule(
         dataset_id=dataset_id, rule_name=req.rule_name, rule_type=req.rule_type,
         field_name=req.field_name, params=req.params, severity=req.severity)
@@ -57,3 +122,21 @@ def add_rule(dataset_id: int, req: QualityRuleCreate, db: Session = Depends(get_
 def list_rules(dataset_id: int, db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
     rules = db.query(QualityRule).filter(QualityRule.dataset_id == dataset_id).all()
     return success(data=[QualityRuleOut.model_validate(r).model_dump() for r in rules])
+
+
+@router.delete("/{dataset_id}/rules/{rule_id}")
+def delete_rule(dataset_id: int, rule_id: int,
+                db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
+    """删除质检规则。已被历史异常引用的规则不能删除（外键 quality_issue.rule_id）。"""
+    r = db.query(QualityRule).filter(
+        QualityRule.rule_id == rule_id, QualityRule.dataset_id == dataset_id).first()
+    if not r:
+        raise HTTPException(status_code=404, detail="规则不存在")
+    require_dataset_role(db, user, dataset_id, "editor")
+    from app.models.quality_rule import QualityIssue
+    used = db.query(QualityIssue).filter(QualityIssue.rule_id == rule_id).first()
+    if used:
+        raise HTTPException(status_code=409, detail="该规则已被历史异常引用，不能删除")
+    db.delete(r)
+    db.commit()
+    return success(data={"deleted": rule_id})

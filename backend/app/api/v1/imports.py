@@ -2,15 +2,18 @@
 import csv
 import io
 import hashlib
+import re
+from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import get_current_user
+from app.core.permissions import require_dataset_role
 from app.models.sys_user import SysUser
 from app.models.dataset import Dataset, DatasetSchema
 from app.models.quality_rule import QualityRule, QualityIssue
 from app.models.dataset_version import DatasetVersion
-from app.models.sample_record import SampleRecord
 from app.models.import_batch import ImportBatch, ImportFile
 from app.schemas.quality import ImportBatchOut, QualityIssueOut, PrecheckResult
 from app.schemas.common import success
@@ -19,6 +22,16 @@ import json
 router = APIRouter(prefix="/imports", tags=["导入与质检"])
 
 EXPECTED_HEADERS = ["sample_no", "image_path", "label", "bbox_json"]
+
+
+def _signal_message(exc: Exception, fallback: str) -> str:
+    """把存储过程 SIGNAL 的 MESSAGE_TEXT 抽出来，作为可读的业务错误返回。"""
+    text_msg = str(exc)
+    # pymysql: (pymysql.err.OperationalError) (1644, '该批次已导入过...')
+    m = re.search(r"\((?:1644|45000),\s*'([^']+)'\)", text_msg)
+    if m:
+        return m.group(1).strip()
+    return f"{fallback}: {text_msg.splitlines()[0][:200]}"
 
 
 @router.post("/{dataset_id}/upload")
@@ -43,6 +56,8 @@ async def upload_csv(
     dataset = db.query(Dataset).filter(Dataset.dataset_id == dataset_id).first()
     if not dataset:
         raise HTTPException(status_code=404, detail="数据集不存在")
+    # 写操作需要 editor 及以上角色
+    require_dataset_role(db, user, dataset_id, "editor")
 
     rules = db.query(QualityRule).filter(QualityRule.dataset_id == dataset_id).all()
     schema_fields = db.query(DatasetSchema).filter(DatasetSchema.dataset_id == dataset_id).all()
@@ -53,6 +68,14 @@ async def upload_csv(
 
     rows = list(reader)
     checksum = hashlib.sha256(content).hexdigest()
+
+    # 幂等保护：同一文件（校验和相同）重复上传直接返回业务错误，避免命中 uk_file_checksum 唯一约束导致 500
+    duplicated = db.query(ImportFile).filter(ImportFile.checksum == checksum).first()
+    if duplicated:
+        raise HTTPException(
+            status_code=409,
+            detail=f"该文件已导入过（校验和重复），对应批次 batch_id={duplicated.batch_id}",
+        )
 
     # 创建导入批次
     batch = ImportBatch(
@@ -65,6 +88,8 @@ async def upload_csv(
     import_file = ImportFile(
         batch_id=batch.batch_id, filename=file.filename,
         checksum=checksum, row_count=len(rows), is_valid=1,
+        # 原始文本与解析后的行一并入库，后续建版本由存储过程在数据库侧展开
+        content=text, rows_json=json.dumps(rows, ensure_ascii=False),
     )
     db.add(import_file)
 
@@ -123,7 +148,7 @@ async def upload_csv(
             "issue_id": 0, "version_id": 0, "rule_id": iss.rule_id,
             "sample_no": iss.sample_no, "severity": iss.severity,
             "status": iss.status, "detail": iss.detail,
-            "repaired_in_version_id": None, "detected_at": "",
+            "repaired_in_version_id": None, "detected_at": datetime.now(),
         }) for iss in issues],
     )
     return success(data={
@@ -140,29 +165,30 @@ def create_version_from_batch(
     db: Session = Depends(get_db),
     user: SysUser = Depends(get_current_user),
 ):
-    """从导入批次创建draft版本，将CSV数据写入sample_record"""
+    """从导入批次创建 draft 版本。
+
+    解析与入库全部下沉到存储过程 sp_create_version_from_batch：
+    按 JSON_TABLE 展开行数据 → 去重 → 写入 sample_record，
+    版本号冲突/批次已导入/内容为空 由过程内 SIGNAL 拦截。
+    """
     batch = db.query(ImportBatch).filter(ImportBatch.batch_id == batch_id).first()
     if not batch:
         raise HTTPException(status_code=404, detail="导入批次不存在")
+    if batch.dataset_id != dataset_id:
+        raise HTTPException(status_code=400, detail="批次不属于该数据集")
+    require_dataset_role(db, user, dataset_id, "editor")
 
-    import_file = db.query(ImportFile).filter(ImportFile.batch_id == batch_id).first()
-    if not import_file:
-        raise HTTPException(status_code=404, detail="导入文件不存在")
+    try:
+        result = db.execute(text("CALL sp_create_version_from_batch(:b, :no, :op)"), {
+            "b": batch_id, "no": version_no, "op": user.user_id,
+        })
+        row = result.mappings().first()
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=_signal_message(e, "创建版本失败"))
 
-    # 重新解析CSV
-    content = open(import_file.filename, "r", encoding="utf-8-sig").read() if False else None
-    # 实际场景中应存储文件内容或路径，这里用种子数据已有版本的方式处理
-    version = DatasetVersion(
-        dataset_id=dataset_id, version_no=version_no,
-        status="draft", sample_count=0, issue_open_count=0, created_by=user.user_id,
-    )
-    db.add(version)
-    db.commit()
-
-    batch.status = "imported"
-    db.commit()
-
-    return success(data={"version_id": version.version_id, "version_no": version.version_no})
+    return success(data=dict(row) if row else {"version_no": version_no})
 
 
 @router.post("/{dataset_id}/quality-check/{version_id}")
@@ -172,38 +198,24 @@ def run_quality_check(
     db: Session = Depends(get_db),
     user: SysUser = Depends(get_current_user),
 ):
-    """对版本执行质检规则，生成quality_issue"""
-    rules = db.query(QualityRule).filter(QualityRule.dataset_id == dataset_id).all()
-    samples = db.query(SampleRecord).filter(SampleRecord.version_id == version_id).all()
-    schema_fields = db.query(DatasetSchema).filter(DatasetSchema.dataset_id == dataset_id).all()
-    allowed_labels = set()
-    for s in schema_fields:
-        if s.field_name == "label" and s.allowed_values:
-            allowed_labels = set(s.allowed_values.split(","))
+    """对版本执行质检：规则匹配全部下沉到存储过程 sp_run_quality_check。
 
-    issues = []
-    seen_nos = set()
-    for s in samples:
-        for rule in rules:
-            hit = False
-            detail = ""
-            val = getattr(s, rule.field_name, None) or ""
-            if rule.rule_type == "required" and not val:
-                hit, detail = True, f"{rule.field_name}必填但为空"
-            elif rule.rule_type == "unique" and rule.field_name == "sample_no":
-                if s.sample_no in seen_nos:
-                    hit, detail = True, f"sample_no={s.sample_no}重复"
-                seen_nos.add(s.sample_no)
-            elif rule.rule_type == "enum" and rule.field_name == "label":
-                if val and allowed_labels and val not in allowed_labels:
-                    hit, detail = True, f"label={val}不在合法值列表"
-            if hit:
-                issues.append(QualityIssue(
-                    version_id=version_id, rule_id=rule.rule_id, sample_no=s.sample_no,
-                    severity=rule.severity, status="open", detail=detail))
+    过程内部幂等（先清空该版本 open 异常再重算），issue_open_count 由触发器同步。
+    """
+    version = db.query(DatasetVersion).filter(DatasetVersion.version_id == version_id).first()
+    if not version:
+        raise HTTPException(status_code=404, detail="版本不存在")
+    require_dataset_role(db, user, dataset_id, "editor")
 
-    for iss in issues:
-        db.add(iss)
-    db.commit()
+    try:
+        db.execute(text("CALL sp_run_quality_check(:v, :d)"),
+                   {"v": version_id, "d": dataset_id})
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=_signal_message(e, "质检失败"))
 
+    issues = db.query(QualityIssue).filter(
+        QualityIssue.version_id == version_id, QualityIssue.status == "open"
+    ).order_by(QualityIssue.issue_id).all()
     return success(data=[QualityIssueOut.model_validate(i).model_dump() for i in issues])

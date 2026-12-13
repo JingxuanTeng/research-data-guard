@@ -4,13 +4,14 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import get_current_user
+from app.core.permissions import require_version_role
 from app.models.sys_user import SysUser
 from app.models.dataset_version import DatasetVersion
 from app.models.sample_record import SampleRecord, SampleRecordHist
 from app.models.quality_rule import QualityIssue
 from app.models.repair_record import RepairRecord
 from app.models.audit_log import AuditLog
-from app.schemas.version import RepairRequest, VersionOut
+from app.schemas.version import RepairRequest, BatchRepairRequest, VersionOut
 from app.schemas.common import success
 
 router = APIRouter(prefix="/repairs", tags=["数据修复"])
@@ -24,6 +25,8 @@ def repair_and_create_version(req: RepairRequest, db: Session = Depends(get_db),
         raise HTTPException(status_code=404, detail="异常不存在")
     if issue.status != "open":
         raise HTTPException(status_code=409, detail=f"异常状态为{issue.status}，无法修复")
+    # 修改数据内容需要 editor 及以上
+    require_version_role(db, user, issue.version_id, "editor")
 
     from_version = db.query(DatasetVersion).filter(DatasetVersion.version_id == issue.version_id).first()
 
@@ -108,6 +111,128 @@ def repair_and_create_version(req: RepairRequest, db: Session = Depends(get_db),
         "new_version": VersionOut.model_validate(new_version).model_dump(),
         "repair_id": repair.repair_id,
         "hist_id": hist.hist_id,
+    })
+
+
+@router.post("/batch")
+def batch_repair(req: BatchRepairRequest, db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
+    """批量修复：一次生成一个新版本，同时修复多条 open 异常（单事务）。
+
+    - 所有异常必须属于同一个源版本且状态为 open
+    - 版本号冲突 / 样本不存在 时整批回滚，不会产生半成品版本
+    """
+    if not req.items:
+        raise HTTPException(status_code=422, detail="至少选择一条要修复的异常")
+
+    issues = db.query(QualityIssue).filter(
+        QualityIssue.issue_id.in_([i.issue_id for i in req.items])
+    ).all()
+    issue_map = {i.issue_id: i for i in issues}
+
+    missing = [i.issue_id for i in req.items if i.issue_id not in issue_map]
+    if missing:
+        raise HTTPException(status_code=404, detail=f"异常不存在: {missing}")
+
+    not_open = [i.issue_id for i in req.items if issue_map[i.issue_id].status != "open"]
+    if not_open:
+        raise HTTPException(status_code=409, detail=f"以下异常不是 open 状态，无法修复: {not_open}")
+
+    from_version_ids = {issue_map[i.issue_id].version_id for i in req.items}
+    if len(from_version_ids) > 1:
+        raise HTTPException(status_code=422, detail="批量修复的异常必须来自同一个版本")
+    from_version_id = from_version_ids.pop()
+
+    require_version_role(db, user, from_version_id, "editor")
+
+    from_version = db.query(DatasetVersion).filter(DatasetVersion.version_id == from_version_id).first()
+    exists = db.query(DatasetVersion).filter(
+        DatasetVersion.dataset_id == from_version.dataset_id,
+        DatasetVersion.version_no == req.new_version_no).first()
+    if exists:
+        raise HTTPException(status_code=409, detail=f"版本号{req.new_version_no}已存在")
+
+    try:
+        new_version = DatasetVersion(
+            dataset_id=from_version.dataset_id,
+            version_no=req.new_version_no,
+            parent_version_id=from_version.version_id,
+            status="draft",
+            sample_count=0,
+            issue_open_count=0,
+            created_by=user.user_id,
+        )
+        db.add(new_version)
+        db.flush()
+
+        old_samples = db.query(SampleRecord).filter(SampleRecord.version_id == from_version_id).all()
+        new_sample_map = {}
+        for s in old_samples:
+            new_s = SampleRecord(
+                version_id=new_version.version_id, sample_no=s.sample_no,
+                image_path=s.image_path, label=s.label,
+                bbox_json=s.bbox_json, is_valid=s.is_valid,
+            )
+            db.add(new_s)
+            db.flush()
+            new_sample_map[s.sample_no] = new_s
+
+        repaired = []
+        for item in req.items:
+            issue = issue_map[item.issue_id]
+            target = new_sample_map.get(issue.sample_no)
+            if not target:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"异常#{item.issue_id}对应样本{issue.sample_no}在当前版本中不存在")
+            if item.field_name not in ("sample_no", "image_path", "label", "bbox_json"):
+                raise HTTPException(status_code=422, detail=f"字段{item.field_name}不可修复")
+
+            old_val = getattr(target, item.field_name, None)
+            if item.field_name == "bbox_json":
+                try:
+                    new_val = json.loads(item.new_value)
+                except json.JSONDecodeError:
+                    new_val = item.new_value
+                old_val = json.dumps(old_val) if old_val else None
+            else:
+                new_val = item.new_value
+
+            setattr(target, item.field_name, new_val)
+            target.is_valid = 1
+
+            db.add(SampleRecordHist(
+                sample_id=target.sample_id, version_id=new_version.version_id,
+                field_name=item.field_name,
+                old_value=str(old_val) if old_val is not None else None,
+                new_value=str(new_val) if new_val is not None else None,
+            ))
+            repair = RepairRecord(
+                from_version_id=from_version_id, to_version_id=new_version.version_id,
+                issue_id=issue.issue_id, operator_id=user.user_id,
+                repair_detail=req.repair_detail,
+            )
+            db.add(repair)
+            db.flush()
+            repaired.append({"issue_id": issue.issue_id, "repair_id": repair.repair_id})
+
+        db.add(AuditLog(
+            operator_id=user.user_id, entity_type="version",
+            entity_id=new_version.version_id, action="repair_batch",
+            detail=f"批量修复 {len(repaired)} 条异常，创建新版本{req.new_version_no}",
+        ))
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"批量修复失败: {str(e).splitlines()[0][:160]}")
+
+    db.refresh(new_version)
+    return success(data={
+        "new_version": VersionOut.model_validate(new_version).model_dump(),
+        "repaired_count": len(repaired),
+        "items": repaired,
     })
 
 

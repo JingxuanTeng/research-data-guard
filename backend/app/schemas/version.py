@@ -47,13 +47,26 @@ class RepairRequest(BaseModel):
     repair_detail: str | None = None
 
 
+class BatchRepairItem(BaseModel):
+    issue_id: int
+    field_name: str
+    new_value: str
+
+
+class BatchRepairRequest(BaseModel):
+    new_version_no: str
+    items: list[BatchRepairItem]
+    repair_detail: str | None = None
+
+
 class SampleRecordOut(BaseModel):
     sample_id: int
     version_id: int
     sample_no: str
     image_path: str | None
     label: str | None
-    bbox_json: dict | None
+    # bbox 既可能是对象 {"x":..,"y":..}（种子数据），也可能是数组 [x1,y1,x2,y2]（CSV 导入）
+    bbox_json: dict | list | None
     is_valid: int
     class Config:
         from_attributes = True

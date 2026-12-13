@@ -6,7 +6,7 @@
 
 CREATE DATABASE IF NOT EXISTS research_data_guard
   DEFAULT CHARACTER SET utf8mb4
-  DEFAULT COLLATE utf8mb4_unicode_ci;
+  DEFAULT COLLATE utf8mb4_0900_ai_ci;
 
 USE research_data_guard;
 
@@ -152,7 +152,9 @@ CREATE TABLE dataset_version (
   CONSTRAINT fk_ver_parent  FOREIGN KEY (parent_version_id) REFERENCES dataset_version(version_id),
   CONSTRAINT fk_ver_creator FOREIGN KEY (created_by) REFERENCES sys_user(user_id),
   CONSTRAINT ck_ver_no   CHECK (version_no REGEXP '^V[0-9]+\\.[0-9]+$'),
-  CONSTRAINT ck_ver_time CHECK ((status='released') = (published_at IS NOT NULL))
+  -- 归档版本保留原发布时间，故 archived 不参与该互斥约束
+  CONSTRAINT ck_ver_time CHECK (status = 'archived'
+                                OR (status = 'released') = (published_at IS NOT NULL))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='数据版本（全量快照，不可变）';
 
 -- 10. 样本（版本内全量快照）

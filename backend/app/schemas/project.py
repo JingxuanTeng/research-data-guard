@@ -23,6 +23,10 @@ class MemberAdd(BaseModel):
     role: str = "viewer"
 
 
+class MemberRoleUpdate(BaseModel):
+    role: str
+
+
 class MemberOut(BaseModel):
     project_id: int
     user_id: int

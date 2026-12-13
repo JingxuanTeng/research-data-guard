@@ -13,6 +13,8 @@ const routes = [
   { path: '/experiments', name: 'Experiments', component: () => import('../views/Experiments.vue') },
   { path: '/experiments/compare', name: 'ExperimentCompare', component: () => import('../views/ExperimentCompare.vue') },
   { path: '/lineage', name: 'Lineage', component: () => import('../views/Lineage.vue') },
+  { path: '/audit', name: 'Audit', component: () => import('../views/Audit.vue') },
+  { path: '/dashboard', name: 'Dashboard', component: () => import('../views/Dashboard.vue') },
 ]
 
 const router = createRouter({
