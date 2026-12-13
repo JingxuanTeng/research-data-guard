@@ -1,0 +1,174 @@
+<template>
+  <div>
+    <div class="page-card">
+      <h2>修复与发布</h2>
+      <el-descriptions :column="2" border style="margin-bottom:24px">
+        <el-descriptions-item label="版本号">{{ version.version_no }}</el-descriptions-item>
+        <el-descriptions-item label="状态">
+          <el-tag :type="version.status === 'released' ? 'success' : 'warning'">{{ version.status }}</el-tag>
+        </el-descriptions-item>
+        <el-descriptions-item label="样本数">{{ version.sample_count }}</el-descriptions-item>
+        <el-descriptions-item label="Open异常">
+          <span :style="{color: version.issue_open_count > 0 ? '#f56c6c' : '#67c23a'}">
+            {{ version.issue_open_count }}
+          </span>
+        </el-descriptions-item>
+      </el-descriptions>
+
+      <!-- 发布前检查清单 -->
+      <div v-if="version.status === 'draft'">
+        <h3 style="margin-bottom:12px">发布前检查清单</h3>
+        <el-alert
+          v-if="version.issue_open_count > 0"
+          title="存在未解决的open异常，无法发布"
+          type="error"
+          show-icon
+          :closable="false"
+          style="margin-bottom:12px"
+        />
+        <el-alert
+          v-if="version.issue_open_count === 0"
+          title="所有检查项通过，可以发布"
+          type="success"
+          show-icon
+          :closable="false"
+          style="margin-bottom:12px"
+        />
+        <el-button
+          type="success"
+          size="large"
+          :disabled="version.issue_open_count > 0"
+          :loading="publishing"
+          @click="publish"
+        >
+          发布版本 {{ version.version_no }}
+        </el-button>
+      </div>
+
+      <!-- 修复区域 -->
+      <div v-if="openIssues.length > 0" style="margin-top:24px">
+        <h3 style="margin-bottom:12px">修复异常</h3>
+        <el-table :data="openIssues" stripe>
+          <el-table-column prop="issue_id" label="ID" width="70" />
+          <el-table-column prop="sample_no" label="样本编号" width="120" />
+          <el-table-column prop="severity" label="严重度" width="100" />
+          <el-table-column prop="detail" label="详情" />
+          <el-table-column label="操作" width="100">
+            <template #default="{ row }">
+              <el-button size="small" @click="openRepairDialog(row)">修复</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+    </div>
+
+    <!-- 修复对话框 -->
+    <el-dialog v-model="repairDialog" title="修复异常" width="500">
+      <el-form :model="repairForm" label-width="100px">
+        <el-form-item label="新版本号">
+          <el-input v-model="repairForm.new_version_no" placeholder="如 V1.1" />
+        </el-form-item>
+        <el-form-item label="字段">
+          <el-select v-model="repairForm.field_name" style="width:100%">
+            <el-option label="label" value="label" />
+            <el-option label="sample_no" value="sample_no" />
+            <el-option label="image_path" value="image_path" />
+            <el-option label="bbox_json" value="bbox_json" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="新值">
+          <el-input v-model="repairForm.new_value" placeholder="修复后的值" />
+        </el-form-item>
+        <el-form-item label="修复说明">
+          <el-input v-model="repairForm.repair_detail" type="textarea" placeholder="修复说明" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="repairDialog = false">取消</el-button>
+        <el-button type="primary" @click="doRepair" :loading="repairing">执行修复</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup>
+import { ref, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import api from '../api'
+import { ElMessage } from 'element-plus'
+
+const route = useRoute()
+const router = useRouter()
+const version = ref({})
+const openIssues = ref([])
+const publishing = ref(false)
+const repairDialog = ref(false)
+const repairing = ref(false)
+const repairForm = ref({
+  issue_id: 0, new_version_no: '', sample_no: '',
+  field_name: 'label', new_value: '', repair_detail: '',
+})
+
+const formatDate = (d) => d ? new Date(d).toLocaleString('zh-CN') : '-'
+
+const fetchData = async () => {
+  const vid = route.params.id
+  try {
+    const [vRes, iRes] = await Promise.all([
+      api.get(`/versions/${vid}`),
+      api.get(`/issues/version/${vid}?status_filter=open`),
+    ])
+    version.value = vRes.data.data || {}
+    openIssues.value = iRes.data.data || []
+  } catch (e) {
+    ElMessage.error('加载版本信息失败')
+  }
+}
+
+const publish = async () => {
+  publishing.value = true
+  try {
+    const res = await api.post(`/versions/${route.params.id}/publish`)
+    if (res.data.code === 0) {
+      ElMessage.success(res.data.data.message)
+      fetchData()
+    } else {
+      ElMessage.error(res.data.message)
+    }
+  } catch (e) {
+    ElMessage.error(e.response?.data?.detail || '发布失败')
+  } finally {
+    publishing.value = false
+  }
+}
+
+const openRepairDialog = (issue) => {
+  repairForm.value = {
+    issue_id: issue.issue_id,
+    new_version_no: '',
+    sample_no: issue.sample_no,
+    field_name: 'label',
+    new_value: '',
+    repair_detail: '',
+  }
+  repairDialog.value = true
+}
+
+const doRepair = async () => {
+  repairing.value = true
+  try {
+    const res = await api.post('/repairs', repairForm.value)
+    if (res.data.code === 0) {
+      ElMessage.success('修复成功，已创建新版本')
+      repairDialog.value = false
+      router.push(`/versions/${res.data.data.new_version.version_id}/publish`)
+    }
+  } catch (e) {
+    ElMessage.error(e.response?.data?.detail || '修复失败')
+  } finally {
+    repairing.value = false
+  }
+}
+
+onMounted(fetchData)
+</script>
