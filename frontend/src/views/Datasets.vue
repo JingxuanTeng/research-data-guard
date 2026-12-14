@@ -87,7 +87,7 @@
             </el-table-column>
           </el-table>
           <el-alert type="info" :closable="false" show-icon style="margin-top:12px"
-            title="规则由数据库存储过程 sp_run_quality_check 集合式执行；range/format 目前仅保留扩展位，暂不产生异常。" />
+            title="format 规则支持检查 image_path 的图片后缀。上传 CSV 时也可用 format 规则检查 bbox_json，必需字段在参数 JSON 的 keys 中配置。" />
         </el-tab-pane>
       </el-tabs>
     </el-dialog>

@@ -9,15 +9,16 @@
         :show-file-list="false"
         accept=".csv"
         :http-request="handleUpload"
-        :disabled="uploading"
+        :disabled="uploading || creating"
       >
         <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
         <div class="el-upload__text">拖拽CSV文件到此处或 <em>点击上传</em></div>
         <template #tip>
-          <div class="el-upload__tip">错误表头将返回422，不入库</div>
+          <div class="el-upload__tip">请上传 UTF-8 编码的 CSV 文件，每条数据的列数须与表头一致。</div>
         </template>
       </el-upload>
       <div v-if="uploading" style="margin-top:12px;color:#999">正在上传并预检…</div>
+      <el-alert v-if="uploadError" :title="uploadError" type="error" show-icon :closable="false" style="margin-top:12px" />
     </div>
 
     <div class="page-card" v-if="precheckResult">
@@ -47,8 +48,8 @@
     <div class="page-card" v-if="batchId">
       <h3>创建数据版本</h3>
       <p style="color:#999;margin:8px 0 16px">
-        预检通过的批次可以固化为一个 draft 版本（样本入库由数据库存储过程完成，自动去重）。
-        创建后可在版本时间线里执行质检、修复与发布。
+        核对预检结果后可创建草稿版本。重复样本编号只保留首次出现的记录，无法解析的标注框将留空。
+        创建后可在版本时间线执行质检、修复与发布。
       </p>
       <el-form :inline="true">
         <el-form-item label="版本号">
@@ -73,7 +74,7 @@ import { ElMessage } from 'element-plus'
 const route = useRoute()
 const router = useRouter()
 const precheckResult = ref(null)
-const precheckLoading = ref(false)
+const uploadError = ref('')
 const uploading = ref(false)
 const creating = ref(false)
 const batchId = ref(null)
@@ -101,8 +102,9 @@ const suggestVersionNo = async () => {
 }
 
 const handleUpload = async (options) => {
-  precheckLoading.value = true
   uploading.value = true
+  uploadError.value = ''
+  precheckResult.value = null
   createError.value = ''
   batchId.value = null
   const formData = new FormData()
@@ -114,21 +116,17 @@ const handleUpload = async (options) => {
     if (res.data.code === 0) {
       precheckResult.value = res.data.data.precheck
       batchId.value = res.data.data.batch?.batch_id || null
-      ElMessage.success(`导入成功，共${precheckResult.value.total_rows}行`)
+      if (precheckResult.value.valid) {
+        ElMessage.success(`预检通过，共 ${precheckResult.value.total_rows} 行`)
+      } else {
+        ElMessage.warning(`预检发现 ${precheckResult.value.issues.length} 项异常，请查看详情`)
+      }
       await suggestVersionNo()
     }
   } catch (e) {
-    if (e.response?.status === 422) {
-      ElMessage.error(`表头不匹配：${e.response.data.detail}`)
-      precheckResult.value = { valid: false, total_rows: 0, issues: [], error_msg: e.response.data.detail }
-    } else if (e.response?.status === 409) {
-      ElMessage.warning(e.response.data.detail || '该文件已导入过')
-      precheckResult.value = null
-    } else {
-      ElMessage.error('导入失败')
-    }
+    const detail = e.response?.data?.detail
+    uploadError.value = typeof detail === 'string' ? detail : 'CSV 上传失败，请重试'
   } finally {
-    precheckLoading.value = false
     uploading.value = false
   }
 }

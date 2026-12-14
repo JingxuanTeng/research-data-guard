@@ -1,7 +1,8 @@
 """导入与质检接口"""
 import csv
-import io
 import hashlib
+import io
+import json
 import re
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
@@ -17,11 +18,39 @@ from app.models.dataset_version import DatasetVersion
 from app.models.import_batch import ImportBatch, ImportFile
 from app.schemas.quality import ImportBatchOut, QualityIssueOut, PrecheckResult
 from app.schemas.common import success
-import json
 
 router = APIRouter(prefix="/imports", tags=["导入与质检"])
 
 EXPECTED_HEADERS = ["sample_no", "image_path", "label", "bbox_json"]
+IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp")
+
+
+def _bbox_keys(rule: QualityRule) -> list[str]:
+    try:
+        params = json.loads(rule.params or "{}")
+    except (ValueError, RecursionError):
+        return []
+    keys = params.get("keys") if isinstance(params, dict) else None
+    if isinstance(keys, list) and all(isinstance(key, str) for key in keys):
+        return keys
+    return []
+
+
+def _reject_json_constant(value: str):
+    raise ValueError(f"无效的 JSON 常量: {value}")
+
+
+def _bbox_format_issue(value: str, required_keys: list[str]) -> str | None:
+    try:
+        bbox = json.loads(value, parse_constant=_reject_json_constant)
+    except (ValueError, RecursionError):
+        return "bbox_json 不是合法的 JSON"
+    if not isinstance(bbox, dict):
+        return "bbox_json 必须是 JSON 对象"
+    missing_keys = [key for key in required_keys if key not in bbox]
+    if missing_keys:
+        return f"bbox_json 缺少字段：{', '.join(missing_keys)}"
+    return None
 
 
 def _signal_message(exc: Exception, fallback: str) -> str:
@@ -106,9 +135,14 @@ async def upload_csv(
     # 行级质检
     issues = []
     seen_sample_nos = set()
+    path_required = next((r for r in rules if r.rule_type == "required" and r.field_name == "image_path"), None)
+    path_format = next((r for r in rules if r.rule_type == "format" and r.field_name == "image_path"), None)
+    bbox_format = next((r for r in rules if r.rule_type == "format" and r.field_name == "bbox_json"), None)
+    required_bbox_keys = _bbox_keys(bbox_format) if bbox_format else []
     for i, row in enumerate(rows):
         sample_no = row.get("sample_no", "").strip()
         label = row.get("label", "").strip()
+        image_path = row.get("image_path", "").strip()
         bbox_str = row.get("bbox_json", "").strip()
 
         # required: sample_no
@@ -148,6 +182,25 @@ async def upload_csv(
                     version_id=None, rule_id=rule.rule_id, sample_no=sample_no,
                     severity=rule.severity, status="open",
                     detail=f"第{i+1}行: label={label}不在合法值列表中"))
+
+        if not image_path and path_required:
+            issues.append(QualityIssue(
+                version_id=None, rule_id=path_required.rule_id, sample_no=sample_no,
+                severity=path_required.severity, status="open",
+                detail=f"第{i+1}行: image_path必填但为空"))
+        elif image_path and path_format and not image_path.lower().endswith(IMAGE_SUFFIXES):
+            issues.append(QualityIssue(
+                version_id=None, rule_id=path_format.rule_id, sample_no=sample_no,
+                severity=path_format.severity, status="open",
+                detail=f"第{i+1}行: image_path 的文件后缀不是支持的图片格式"))
+
+        if bbox_str and bbox_format:
+            detail = _bbox_format_issue(bbox_str, required_bbox_keys)
+            if detail:
+                issues.append(QualityIssue(
+                    version_id=None, rule_id=bbox_format.rule_id, sample_no=sample_no,
+                    severity=bbox_format.severity, status="open",
+                    detail=f"第{i+1}行: {detail}"))
 
     db.commit()
 
