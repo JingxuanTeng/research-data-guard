@@ -1,6 +1,8 @@
 """修复接口"""
 import json
-from fastapi import APIRouter, Depends, HTTPException
+from typing import Literal
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import get_current_user
@@ -237,8 +239,27 @@ def batch_repair(req: BatchRepairRequest, db: Session = Depends(get_db), user: S
 
 
 @router.get("/version/{version_id}")
-def list_repairs_by_version(version_id: int, db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
-    repairs = db.query(RepairRecord).filter(RepairRecord.from_version_id == version_id).all()
+def list_repairs_by_version(
+    version_id: int,
+    direction: Literal["from", "to", "all"] = Query(
+        "from",
+        description="查询方向：from=该版本作为修复源（默认，兼容旧调用）；to=该版本为修复产出的新版本；all=两个方向都返回",
+    ),
+    db: Session = Depends(get_db),
+    user: SysUser = Depends(get_current_user),
+):
+    """按版本查询修复记录，支持 from / to / all 三种方向。"""
+    query = db.query(RepairRecord)
+    if direction == "from":
+        query = query.filter(RepairRecord.from_version_id == version_id)
+    elif direction == "to":
+        query = query.filter(RepairRecord.to_version_id == version_id)
+    else:  # all：该版本参与过的全部修复（作为源或被修复出的目标）
+        query = query.filter(or_(
+            RepairRecord.from_version_id == version_id,
+            RepairRecord.to_version_id == version_id,
+        ))
+    repairs = query.order_by(RepairRecord.repair_id).all()
     return success(data=[{
         "repair_id": r.repair_id,
         "from_version_id": r.from_version_id,

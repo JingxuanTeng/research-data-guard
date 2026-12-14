@@ -49,14 +49,32 @@ research-data-guard/
     │   ├── api/                # Axios 封装
     │   ├── stores/             # Pinia（用户/项目）
     │   ├── router/             # Vue Router
-    │   ├── views/              # 7 个页面
+    │   ├── views/              # 14 个页面
+    │   ├── utils/              # 工具（echarts 按需引入）
     │   ├── styles/
     │   └── App.vue
     ├── package.json
     └── vite.config.js
+scripts/                        # 一键启动 / 停止（PowerShell）
 ```
 
 ## 快速开始
+
+### 0. 一键启动（推荐，Windows）
+
+```powershell
+.\scripts\start.ps1            # 检查 MySQL → 拉起后端(8000) + 前端(5173) → 等待就绪 → 打开浏览器
+.\scripts\start.ps1 -NoBrowser # 不自动开浏览器（远程桌面 / 只想跑服务时用）
+.\scripts\stop.ps1             # 按端口停止 8000 / 5173 的监听进程
+```
+
+脚本特性：
+
+- **幂等**：端口已监听则跳过，不会起重复进程，重复执行安全
+- **自检**：MySQL80 服务非 Running 时尝试启动，失败给出中文提示并以退出码 1 结束
+- **就绪等待**：后端轮询 `/api/health`、前端轮询 `http://localhost:5173/`，各最多 60 秒
+- **日志**：`backend/backend.log`（stdout）、`backend/backend.err.log`（stderr）、`frontend/dev.log`
+- 脚本需以 UTF-8 BOM 保存（Windows PowerShell 5.1 才能正确解析中文），本仓库已如此保存
 
 ### 1. 数据库
 
@@ -90,6 +108,37 @@ npm run dev
 ```
 
 访问 http://localhost:5173
+
+### 4. 前端构建与产物分包
+
+```bash
+cd frontend
+npm run build     # 产物在 frontend/dist
+```
+
+ECharts 采用**按需引入**（`src/utils/echarts.js` 只注册实际用到的 Bar/Line/Graph + 标题/提示框/图例/网格/坐标轴指示器 + Canvas 渲染器），并由 `vite.config.js` 的 `build.rollupOptions.output.manualChunks` 按库拆包：
+
+| 产物 chunk | 内容 | 说明 |
+|-----------|------|------|
+| `vendor-vue-*.js` | `vue` / `@vue/*` / `vue-router` / `pinia` | 框架底座，首屏必需 |
+| `vendor-element-*.js` | `element-plus` + `@element-plus/icons-vue` | UI 库（全量注册，按需深改留作后续优化） |
+| `vendor-echarts-*.js` | `echarts` + `zrender` | 图表页路由懒加载（**原本即是**，首屏从未加载）；本次通过按需引入 + tree-shaking 把该 chunk 由 1035 kB 降到 544 kB |
+| `vendor-misc-*.js` | 其余第三方（axios、dayjs、lodash-es 等） | — |
+| `index-*.js` | 业务代码（路由按页拆分） | — |
+
+拆包函数取「最后一个 `node_modules` 之后的包名」精确匹配，避免嵌套依赖（如 `element-plus/node_modules/dayjs`）被错误归类，同时避免循环 chunk 告警。
+
+体积对比（minify 后，Vite 十进制 kB）：
+
+| 口径 | 优化前（HEAD 基线，未分包） | 优化后 | 变化 |
+|------|---------------------------|--------|------|
+| 两个巨型 chunk | `index 1283.61 kB (gzip 415.32)` + `index 1034.92 kB (gzip 343.40)` | 拆为 4 个 vendor 分包 | — |
+| **4 个 vendor 分包合计** | —（未分包） | **1820.15 kB（gzip 594.48）** | — |
+| **全部 JS** | **2387.18 kB（gzip 788.62）** | **1899.14 kB（gzip 628.73）** | **-20.4% / -20.3%** |
+
+优化后分包明细：`vendor-element 964.61 kB (gzip 296.14)`、`vendor-echarts 543.63 kB (gzip 181.84)`、`vendor-misc 196.00 kB (gzip 71.45)`、`vendor-vue 115.91 kB (gzip 45.05)`，其余约 79 kB 为业务 JS（各页面 chunk）。
+
+ECharts chunk 自身：**1034.92 → 543.63 kB（-47.5%）**、gzip **343.40 → 181.84 kB（-47.0%）**，收益来自按需引入的 tree-shaking（未注册的 map/gl/3D 等图表类型与组件被剔除）。`vendor-element 964.61 kB (gzip 296.14)` 仍超 500 kB 告警阈值，因 Element Plus 保持全量注册，按需化留待后续优化。
 
 ## 演示账号
 
@@ -163,6 +212,7 @@ npm run dev
 | `DELETE /api/v1/projects/{id}/members/{uid}` | 移除成员（所有者不可移除） |
 | `PUT /api/v1/projects/{id}/members/{uid}` | 调整成员角色 |
 | `GET /api/v1/auth/users` | 成员选择下拉（不含密码哈希） |
+| `GET /api/v1/repairs/version/{version_id}?direction=from\|to\|all` | 按版本查修复记录：`from`（默认，该版本作为修复源）/`to`（该版本为修复产出的新版本）/`all`（两个方向都含）；非法取值返回 422 |
 | `GET /api/v1/audit?entity_type=&entity_id=&limit=` | 审计日志（触发器自动写入） |
 
 ## 测试与部署
@@ -171,7 +221,7 @@ npm run dev
 # 单元 + 接口冒烟测试（只读，不会污染演示数据）
 cd backend
 pip install -r requirements-dev.txt
-python -m pytest tests -q      # 51 passed
+python -m pytest tests -q      # 78 passed
 
 # 容器化一键启动（MySQL 自动执行 01→10 脚本）
 docker compose up -d --build

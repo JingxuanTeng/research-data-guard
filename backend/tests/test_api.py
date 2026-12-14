@@ -174,6 +174,47 @@ def test_batch_repair_requires_items(admin_token):
     assert r.status_code == 422
 
 
+def test_repairs_by_version_direction(admin_token):
+    """修复记录按版本查询的三种方向。
+
+    演示库存在唯一一条修复记录 repair_id=1：from_version_id=1 → to_version_id=2。
+    - 默认（不传 direction）等价 from，兼容旧调用
+    - to 以「该版本是被修复产出的新版本」为口径
+    - all 为两方向并集
+    """
+    def query(vid: int, direction: str | None = None) -> list[dict]:
+        url = f"/api/v1/repairs/version/{vid}"
+        if direction is not None:
+            url += f"?direction={direction}"
+        r = client.get(url, headers=auth(admin_token))
+        assert r.status_code == 200, r.text
+        return r.json()["data"]
+
+    default_from = query(1)
+    assert query(1, "from") == default_from
+    assert [x["repair_id"] for x in default_from] == [1]
+
+    # 版本 2 是修复产出目标：from 查不到，to/all 能查到
+    assert query(2, "from") == []
+    assert [x["repair_id"] for x in query(2, "to")] == [1]
+    assert [x["repair_id"] for x in query(2, "all")] == [1]
+
+    # 版本 1 作为修复源：from/all 命中
+    assert [x["repair_id"] for x in query(1, "all")] == [1]
+
+    # 无关版本两个方向均为空
+    assert query(999, "all") == []
+
+
+def test_repairs_by_version_invalid_direction(admin_token):
+    r = client.get("/api/v1/repairs/version/1?direction=sideways", headers=auth(admin_token))
+    assert r.status_code == 422
+
+
+def test_repairs_by_version_requires_auth():
+    assert client.get("/api/v1/repairs/version/1").status_code == 401
+
+
 def test_add_member_invalid_role(admin_token):
     r = client.post("/api/v1/projects/1/members", headers=auth(admin_token),
                     json={"user_id": 3, "role": "superman"})

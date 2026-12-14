@@ -118,7 +118,7 @@
 import { ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import api from '../api'
 import { ElMessage } from 'element-plus'
-import * as echarts from 'echarts'
+import echarts from '../utils/echarts'
 
 /** 当前激活的 tab（quality / trend / project） */
 const activeTab = ref('quality')

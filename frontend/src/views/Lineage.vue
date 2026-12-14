@@ -50,7 +50,7 @@
 import { ref, nextTick } from 'vue'
 import api from '../api'
 import { ElMessage } from 'element-plus'
-import * as echarts from 'echarts'
+import echarts from '../utils/echarts'
 
 const versionId = ref('1')
 const result = ref(null)
