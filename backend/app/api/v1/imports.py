@@ -42,16 +42,27 @@ async def upload_csv(
     user: SysUser = Depends(get_current_user),
 ):
     content = await file.read()
-    text = content.decode("utf-8-sig")
-    reader = csv.DictReader(io.StringIO(text))
+    try:
+        csv_text = content.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(status_code=422, detail="CSV 文件须使用 UTF-8 编码") from exc
 
-    # 结构级校验：表头必须匹配
-    headers = reader.fieldnames or []
-    if set(EXPECTED_HEADERS) - set(headers):
-        raise HTTPException(
-            status_code=422,
-            detail=f"表头不匹配，期望: {EXPECTED_HEADERS}，实际: {headers}",
-        )
+    reader = csv.DictReader(io.StringIO(csv_text, newline=""), strict=True)
+    try:
+        headers = reader.fieldnames or []
+        if set(EXPECTED_HEADERS) - set(headers):
+            raise HTTPException(
+                status_code=422,
+                detail=f"表头不匹配，期望: {EXPECTED_HEADERS}，实际: {headers}",
+            )
+
+        rows = []
+        for row_no, row in enumerate(reader, start=1):
+            if None in row or None in row.values():
+                raise HTTPException(status_code=422, detail=f"第 {row_no} 条数据的列数与表头不一致")
+            rows.append(row)
+    except csv.Error as exc:
+        raise HTTPException(status_code=422, detail="CSV 格式错误，请检查引号和分隔符") from exc
 
     dataset = db.query(Dataset).filter(Dataset.dataset_id == dataset_id).first()
     if not dataset:
@@ -66,7 +77,6 @@ async def upload_csv(
         if s.field_name == "label" and s.allowed_values:
             allowed_labels = set(s.allowed_values.split(","))
 
-    rows = list(reader)
     checksum = hashlib.sha256(content).hexdigest()
 
     # 幂等保护：同一文件（校验和相同）重复上传直接返回业务错误，避免命中 uk_file_checksum 唯一约束导致 500
@@ -89,7 +99,7 @@ async def upload_csv(
         batch_id=batch.batch_id, filename=file.filename,
         checksum=checksum, row_count=len(rows), is_valid=1,
         # 原始文本与解析后的行一并入库，后续建版本由存储过程在数据库侧展开
-        content=text, rows_json=json.dumps(rows, ensure_ascii=False),
+        content=csv_text, rows_json=json.dumps(rows, ensure_ascii=False),
     )
     db.add(import_file)
 
