@@ -20,6 +20,7 @@ def list_issues(
     db: Session = Depends(get_db),
     user: SysUser = Depends(get_current_user),
 ):
+    require_version_role(db, user, version_id, "viewer")
     q = db.query(QualityIssue).filter(QualityIssue.version_id == version_id)
     if status_filter:
         q = q.filter(QualityIssue.status == status_filter)
@@ -34,6 +35,7 @@ def get_issue(issue_id: int, db: Session = Depends(get_db), user: SysUser = Depe
     i = db.query(QualityIssue).filter(QualityIssue.issue_id == issue_id).first()
     if not i:
         raise HTTPException(status_code=404, detail="异常不存在")
+    require_version_role(db, user, i.version_id, "viewer")
     return success(data=QualityIssueOut.model_validate(i).model_dump())
 
 

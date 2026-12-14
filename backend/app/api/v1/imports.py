@@ -31,7 +31,7 @@ def _signal_message(exc: Exception, fallback: str) -> str:
     m = re.search(r"\((?:1644|45000),\s*'([^']+)'\)", text_msg)
     if m:
         return m.group(1).strip()
-    return f"{fallback}: {text_msg.splitlines()[0][:200]}"
+    return fallback
 
 
 @router.post("/{dataset_id}/upload")
@@ -205,7 +205,12 @@ def run_quality_check(
     version = db.query(DatasetVersion).filter(DatasetVersion.version_id == version_id).first()
     if not version:
         raise HTTPException(status_code=404, detail="版本不存在")
+    if version.dataset_id != dataset_id:
+        raise HTTPException(status_code=404, detail="该数据集下不存在此版本")
     require_dataset_role(db, user, dataset_id, "editor")
+
+    if version.status != "draft":
+        raise HTTPException(status_code=409, detail="仅草稿版本可重新执行质检")
 
     try:
         db.execute(text("CALL sp_run_quality_check(:v, :d)"),

@@ -1,53 +1,67 @@
 <template>
   <div>
     <div class="page-card">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
-        <h2>质检看板</h2>
+      <QualitySummary v-if="profile" :profile="profile" :status="statuses[statusFilter]" :severity="levels[severityFilter]" />
+      <div class="toolbar">
+        <h3>异常记录 · {{ filteredIssues.length }} / {{ issues.length }}</h3>
         <div>
           <el-select v-model="severityFilter" placeholder="严重度" clearable style="width:120px;margin-right:8px">
             <el-option label="全部" value="" />
-            <el-option label="High" value="high" />
-            <el-option label="Medium" value="medium" />
-            <el-option label="Low" value="low" />
+            <el-option label="高" value="high" />
+            <el-option label="中" value="medium" />
+            <el-option label="低" value="low" />
           </el-select>
           <el-select v-model="statusFilter" placeholder="状态" clearable style="width:120px;margin-right:8px">
             <el-option label="全部" value="" />
-            <el-option label="Open" value="open" />
-            <el-option label="Repaired" value="repaired" />
-            <el-option label="Waived" value="waived" />
+            <el-option label="待处理" value="open" />
+            <el-option label="已修复" value="repaired" />
+            <el-option label="已豁免" value="waived" />
           </el-select>
-          <el-button type="warning" :disabled="selectedOpen.length === 0" @click="openBatchRepair">
+          <el-button v-if="profile?.status === 'draft'" type="warning" :disabled="selectedOpen.length === 0" @click="openBatchRepair">
             批量修复（{{ selectedOpen.length }}）
           </el-button>
-          <el-button type="primary" @click="runQualityCheck" :loading="checking">执行质检</el-button>
+          <el-button v-if="profile?.status === 'draft'" type="primary" :disabled="loading" @click="runQualityCheck" :loading="checking">执行质检</el-button>
+          <el-tag v-else-if="profile" type="info">{{ profile.status === 'released' ? '已发布' : '已归档' }} · 只读</el-tag>
         </div>
       </div>
 
+      <table class="print-table">
+        <thead><tr><th>编号</th><th>样本</th><th>严重度</th><th>状态</th><th>异常详情</th><th>检测时间</th></tr></thead>
+        <tbody>
+          <tr v-for="item in filteredIssues" :key="item.issue_id">
+            <td>{{ item.issue_id }}</td><td>{{ item.sample_no }}</td><td>{{ levels[item.severity] }}</td>
+            <td>{{ statuses[item.status] }}</td><td>{{ item.detail }}</td><td>{{ formatDate(item.detected_at) }}</td>
+          </tr>
+          <tr v-if="!filteredIssues.length"><td colspan="6">当前范围内没有异常记录</td></tr>
+        </tbody>
+      </table>
       <el-table :data="filteredIssues" v-loading="loading" stripe @selection-change="onSelectionChange">
-        <el-table-column type="selection" width="48" :selectable="(row) => row.status === 'open'" />
+        <el-table-column v-if="profile?.status === 'draft'" type="selection" width="48" :selectable="(row) => row.status === 'open'" />
         <el-table-column prop="issue_id" label="ID" width="70" />
         <el-table-column prop="sample_no" label="样本编号" width="120" />
         <el-table-column prop="severity" label="严重度" width="100">
           <template #default="{ row }">
             <el-tag :type="row.severity === 'high' ? 'danger' : row.severity === 'medium' ? 'warning' : 'info'">
-              {{ row.severity }}
+              {{ levels[row.severity] }}
             </el-tag>
           </template>
         </el-table-column>
         <el-table-column prop="status" label="状态" width="100">
           <template #default="{ row }">
             <el-tag :type="row.status === 'open' ? 'danger' : row.status === 'repaired' ? 'success' : 'info'" effect="plain">
-              {{ row.status }}
+              {{ statuses[row.status] }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="detail" label="详情" />
+        <el-table-column prop="detail" label="详情" min-width="180" />
         <el-table-column prop="detected_at" label="检测时间" width="180">
           <template #default="{ row }">{{ formatDate(row.detected_at) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="120">
+        <el-table-column label="操作" width="160">
           <template #default="{ row }">
-            <el-button v-if="row.status === 'open'" size="small" @click="$router.push(`/versions/${row.version_id}/publish`)">修复</el-button>
+            <el-button v-if="row.sample_no" link type="primary"
+              @click="$router.push({ path: '/lineage', query: { version_id: row.version_id, issue_id: row.issue_id } })">影响分析</el-button>
+            <el-button v-if="profile?.status === 'draft' && row.status === 'open'" size="small" @click="$router.push(`/versions/${row.version_id}/publish`)">修复</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -83,15 +97,20 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import api from '../api'
 import { ElMessage } from '../plugins/services'
 
+import QualitySummary from './QualitySummary.vue'
+
+const profile = ref(null)
 const route = useRoute()
 const issues = ref([])
 const loading = ref(false)
 const checking = ref(false)
+const levels = { high: '高', medium: '中', low: '低' }
+const statuses = { open: '待处理', repaired: '已修复', waived: '已豁免' }
 const severityFilter = ref('')
 const statusFilter = ref('')
 
@@ -106,14 +125,8 @@ const onSelectionChange = (rows) => {
 }
 
 const suggestVersionNo = () => {
-  const nums = issues.value
-    .map((i) => i.version_id)
-  // 基于当前版本号推导次版本号
-  api.get(`/versions/${route.params.id}`).then((res) => {
-    const vn = res.data.data?.version_no || 'V1.0'
-    const m = /^V(\d+)\.(\d+)$/.exec(vn)
-    batchForm.value.new_version_no = m ? `V${m[1]}.${Number(m[2]) + 1}` : 'V1.1'
-  }).catch(() => { batchForm.value.new_version_no = 'V1.1' })
+  const match = /^V(\d+)\.(\d+)$/.exec(profile.value.current.version_no)
+  batchForm.value.new_version_no = match ? `V${match[1]}.${Number(match[2]) + 1}` : 'V1.1'
 }
 
 const openBatchRepair = () => {
@@ -164,35 +177,64 @@ const filteredIssues = computed(() => {
   })
 })
 
+let requestId = 0
 const fetchIssues = async () => {
+  const id = ++requestId
+  const vid = route.params.id
   loading.value = true
+  selectedOpen.value = []
   try {
-    const res = await api.get(`/issues/version/${route.params.id}`)
-    issues.value = res.data.data || []
+    const [summary, list] = await Promise.all([
+      api.get(`/versions/${vid}/quality-profile`),
+      api.get(`/issues/version/${vid}`),
+    ])
+    if (id !== requestId) return
+    profile.value = summary.data.data
+    issues.value = list.data.data || []
   } catch (e) {
-    ElMessage.error('加载异常列表失败')
+    if (id !== requestId) return
+    profile.value = null
+    issues.value = []
+    ElMessage.error(e.apiMessage || '加载质检数据失败')
   } finally {
-    loading.value = false
+    if (id === requestId) loading.value = false
   }
 }
 
 const runQualityCheck = async () => {
+  if (!profile.value) return
   checking.value = true
   try {
-    const version = issues.value[0]?.version_id || route.params.id
-    const datasetRes = await api.get('/datasets')
-    const ds = datasetRes.data.data?.[0]
-    if (ds) {
-      const res = await api.post(`/imports/${ds.dataset_id}/quality-check/${route.params.id}`)
-      ElMessage.success(`质检完成，发现${res.data.data?.length || 0}个异常`)
-      fetchIssues()
-    }
+    const res = await api.post(`/imports/${profile.value.dataset_id}/quality-check/${route.params.id}`)
+    ElMessage.success(`质检完成，发现 ${res.data.data?.length || 0} 个未解决异常`)
+    await fetchIssues()
   } catch (e) {
-    ElMessage.error('质检执行失败')
+    ElMessage.error(e.apiMessage || '质检执行失败')
   } finally {
     checking.value = false
   }
 }
 
-onMounted(fetchIssues)
+watch(() => route.params.id, () => {
+  profile.value = null
+  issues.value = []
+  batchVisible.value = false
+  severityFilter.value = statusFilter.value = ''
+  fetchIssues()
+}, { immediate: true })
 </script>
+
+<style scoped>
+.toolbar, .toolbar > div { display:flex; align-items:center; flex-wrap:wrap; gap:8px }
+.toolbar { justify-content:space-between; margin-bottom:16px }
+.toolbar :deep(.el-button) { margin-left:0 }
+.print-table { display:none }
+@media print {
+  :global(.app-header), :global(.app-aside), .toolbar > div, :deep(.el-table) { display:none !important }
+  :global(.app-container), :global(.app-main), :global(.el-container) { display:block !important; height:auto !important; overflow:visible !important; padding:0 !important }
+  .page-card { padding:0; box-shadow:none }
+  .print-table { display:table; width:100%; border-collapse:collapse; font-size:12px }
+  th, td { border:1px solid #cad1db; text-align:left; padding:6px; overflow-wrap:anywhere }
+  tr { break-inside:avoid }
+}
+</style>

@@ -28,7 +28,7 @@
         />
         <el-alert
           v-if="version.issue_open_count === 0"
-          title="所有检查项通过，可以发布"
+          title="当前没有未解决的异常。请确认已执行质检后再发布。"
           type="success"
           show-icon
           :closable="false"
@@ -92,7 +92,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api from '../api'
 import { ElMessage } from '../plugins/services'
@@ -155,6 +155,9 @@ const openRepairDialog = (issue) => {
 }
 
 const doRepair = async () => {
+  if (!/^V\d+\.\d+$/.test(repairForm.value.new_version_no)) {
+    return ElMessage.warning('版本号格式应为 V1.2 这样的形式')
+  }
   repairing.value = true
   try {
     const res = await api.post('/repairs', repairForm.value)
@@ -170,5 +173,9 @@ const doRepair = async () => {
   }
 }
 
-onMounted(fetchData)
+watch(() => route.params.id, () => {
+  version.value = {}
+  openIssues.value = []
+  fetchData()
+}, { immediate:true })
 </script>
