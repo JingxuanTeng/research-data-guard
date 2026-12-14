@@ -35,7 +35,7 @@ research-data-guard/
 │   │   ├── 09_partition_audit.sql  # 归档冷表按年分区
 │   │   └── 10_governance.sql   # 治理：归档版本约束放宽 + 审计动作索引
 │   ├── app/
-│   │   ├── core/               # 配置、数据库、安全、依赖
+│   │   ├── core/               # 配置、数据库、安全、依赖、统一错误处理（errors.py）
 │   │   ├── models/             # ORM 模型（16 表）
 │   │   ├── schemas/            # Pydantic DTO
 │   │   ├── api/v1/             # 10 个 Router 模块
@@ -215,13 +215,34 @@ ECharts chunk 自身：**1034.92 → 543.63 kB（-47.5%）**、gzip **343.40 →
 | `GET /api/v1/repairs/version/{version_id}?direction=from\|to\|all` | 按版本查修复记录：`from`（默认，该版本作为修复源）/`to`（该版本为修复产出的新版本）/`all`（两个方向都含）；非法取值返回 422 |
 | `GET /api/v1/audit?entity_type=&entity_id=&limit=` | 审计日志（触发器自动写入） |
 
+## 错误响应约定
+
+成功体为 `{code: 0, message, data}`；所有非 2xx 响应在 `app/core/errors.py` 统一为**同构**结构（`detail` 为兼容旧前端的别名，恒等于 `message`）：
+
+```json
+{"code": 403, "message": "权限不足：需要 owner 及以上，当前为 editor", "data": null, "detail": "权限不足：需要 owner 及以上，当前为 editor"}
+```
+
+| 场景 | HTTP / `code` | `message` 形态 | `data` |
+|------|---------------|----------------|--------|
+| 未认证 / 令牌无效 | 401 | 中文提示（保留 `WWW-Authenticate` 响应头） | `null` |
+| 越权（非成员 / 角色不足） | 403 | `权限不足：需要 <角色> 及以上，当前为 <角色>` | `null` |
+| 资源不存在 | 404 | 业务文案（如 `版本不存在`） | `null` |
+| 路由不存在 | 404 | `接口或资源不存在`（Starlette 英文 detail 已转中文） | `null` |
+| 唯一约束 / 状态冲突 | 409 | 业务文案（如 `不能移除项目所有者`） | `null` |
+| Pydantic 入参校验 | 422 | `参数校验失败：<字段> <原因>；…` | `{"errors": [...]}`（原始 `loc`/`msg`） |
+| 业务规则拒绝 | 422 | 业务文案（如 `至少选择一条要修复的异常`） | `null` |
+| 未捕获异常 | 500 | `服务器内部错误: <首行摘要>`（堆栈进日志） | `null` |
+
+前端 `src/api/index.js` 拦截器把 `message` 归一化到 `error.apiMessage`，并在 `detail` 非字符串时回填该文案（旧页面继续读 `e.response.data.detail` 也不会渲染 `[object Object]`）；401 仅在**非登录页**跳转，避免登录失败被整页刷新吞掉提示。
+
 ## 测试与部署
 
 ```bash
 # 单元 + 接口冒烟测试（只读，不会污染演示数据）
 cd backend
 pip install -r requirements-dev.txt
-python -m pytest tests -q      # 78 passed
+python -m pytest tests -q      # 88 passed
 
 # 容器化一键启动（MySQL 自动执行 01→10 脚本）
 docker compose up -d --build
