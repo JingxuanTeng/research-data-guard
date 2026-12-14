@@ -131,7 +131,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import api from '../api'
-import { ElMessage } from 'element-plus'
+import { ElMessage } from '../plugins/services'
 
 const activeTab = ref('t2s')
 const projects = ref([])

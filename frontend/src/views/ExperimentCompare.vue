@@ -46,7 +46,7 @@
 <script setup>
 import { ref, onMounted, nextTick } from 'vue'
 import api from '../api'
-import { ElMessage } from 'element-plus'
+import { ElMessage } from '../plugins/services'
 import echarts from '../utils/echarts'
 
 const experiments = ref([])

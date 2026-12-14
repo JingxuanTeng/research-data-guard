@@ -86,7 +86,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import api from '../api'
-import { ElMessage } from 'element-plus'
+import { ElMessage } from '../plugins/services'
 
 const route = useRoute()
 const issues = ref([])

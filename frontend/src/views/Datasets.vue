@@ -97,7 +97,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import api from '../api'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox } from '../plugins/services'
 
 const datasets = ref([])
 const loading = ref(false)

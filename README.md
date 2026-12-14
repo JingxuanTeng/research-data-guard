@@ -50,6 +50,7 @@ research-data-guard/
     │   ├── stores/             # Pinia（用户/项目）
     │   ├── router/             # Vue Router
     │   ├── views/              # 14 个页面
+    │   ├── plugins/            # Element Plus 组件 / 图标按需注册清单
     │   ├── utils/              # 工具（echarts 按需引入）
     │   ├── styles/
     │   └── App.vue
@@ -116,12 +117,12 @@ cd frontend
 npm run build     # 产物在 frontend/dist
 ```
 
-ECharts 采用**按需引入**（`src/utils/echarts.js` 只注册实际用到的 Bar/Line/Graph + 标题/提示框/图例/网格/坐标轴指示器 + Canvas 渲染器），并由 `vite.config.js` 的 `build.rollupOptions.output.manualChunks` 按库拆包：
+ECharts 采用**按需引入**（`src/utils/echarts.js` 只注册实际用到的 Bar/Line/Graph + 标题/提示框/图例/网格/坐标轴指示器 + Canvas 渲染器），Element Plus 同样改为**按需注册**（`src/plugins/element.js` 登记 35 个组件 + `v-loading` 指令，`src/plugins/icons.js` 登记 12 个图标），并由 `vite.config.js` 的 `build.rollupOptions.output.manualChunks` 按库拆包：
 
 | 产物 chunk | 内容 | 说明 |
 |-----------|------|------|
 | `vendor-vue-*.js` | `vue` / `@vue/*` / `vue-router` / `pinia` | 框架底座，首屏必需 |
-| `vendor-element-*.js` | `element-plus` + `@element-plus/icons-vue` | UI 库（全量注册，按需深改留作后续优化） |
+| `vendor-element-*.js` | `element-plus` + `@element-plus/icons-vue`（**仅实际使用的组件**） | UI 库，按需注册 |
 | `vendor-echarts-*.js` | `echarts` + `zrender` | 图表页路由懒加载（**原本即是**，首屏从未加载）；本次通过按需引入 + tree-shaking 把该 chunk 由 1035 kB 降到 544 kB |
 | `vendor-misc-*.js` | 其余第三方（axios、dayjs、lodash-es 等） | — |
 | `index-*.js` | 业务代码（路由按页拆分） | — |
@@ -130,15 +131,24 @@ ECharts 采用**按需引入**（`src/utils/echarts.js` 只注册实际用到的
 
 体积对比（minify 后，Vite 十进制 kB）：
 
-| 口径 | 优化前（HEAD 基线，未分包） | 优化后 | 变化 |
-|------|---------------------------|--------|------|
-| 两个巨型 chunk | `index 1283.61 kB (gzip 415.32)` + `index 1034.92 kB (gzip 343.40)` | 拆为 4 个 vendor 分包 | — |
-| **4 个 vendor 分包合计** | —（未分包） | **1820.15 kB（gzip 594.48）** | — |
-| **全部 JS** | **2387.18 kB（gzip 788.62）** | **1899.14 kB（gzip 628.73）** | **-20.4% / -20.3%** |
+| 口径 | 上一轮（按库分包 + ECharts 按需） | 本轮（Element Plus 按需） | 变化 |
+|------|----------------------------------|---------------------------|------|
+| `vendor-element` JS | 964.61（gzip 296.14） | **332.21（gzip 108.92）** | **-65.6%** |
+| `vendor-echarts` JS | 543.63（gzip 181.84） | 543.63（gzip 181.84） | 0（图表页路由懒加载） |
+| `vendor-misc` JS | 196.00（gzip 71.45） | 162.60（gzip 59.18） | -17.0% |
+| `vendor-vue` JS | 115.91（gzip 45.05） | 114.42（gzip 44.59） | -1.3% |
+| 业务 JS（16 个页面 chunk） | 79.44 | 80.26 | +1.0% |
+| **全部 JS** | **1899.59（gzip 628.73）** | **1233.12（gzip 429.36）** | **-35.1%** |
+| Element Plus CSS | 355.14（全量 theme-chalk） | **197.88（gzip 25.91）** | **-44.3%** |
 
-优化后分包明细：`vendor-element 964.61 kB (gzip 296.14)`、`vendor-echarts 543.63 kB (gzip 181.84)`、`vendor-misc 196.00 kB (gzip 71.45)`、`vendor-vue 115.91 kB (gzip 45.05)`，其余约 79 kB 为业务 JS（各页面 chunk）。
+> 历史基线（第四轮，未分包）为全部 JS **2387.18 kB（gzip 788.62）**，本轮已降至 1233.12 kB，累计 **-48.3%**。
 
-ECharts chunk 自身：**1034.92 → 543.63 kB（-47.5%）**、gzip **343.40 → 181.84 kB（-47.0%）**，收益来自按需引入的 tree-shaking（未注册的 map/gl/3D 等图表类型与组件被剔除）。`vendor-element 964.61 kB (gzip 296.14)` 仍超 500 kB 告警阈值，因 Element Plus 保持全量注册，按需化留待后续优化。
+**按需注册的两个关键点**（踩坑记录，改动前必读）：
+
+1. **禁止 `import { ElXxx } from 'element-plus'`**。根入口 `es/index.mjs` 在模块顶层执行 `makeInstaller([...全量组件])`，属有副作用的顶层调用，Rollup/Vite 无法摇树——**任何一处根导入都会把整库打进来**。实测届时 `vendor-element` 固定约 820 kB，与业务实际用了几个组件几乎无关（当时包内仍含 cascader / date-picker / tree / select-v2 / virtual-list）。必须走深层入口 `element-plus/es/components/<名>/index.mjs`；服务式组件统一从 `src/plugins/services.js` 再导出。
+2. **`ElConfigProvider` 显式指定中文**。全量 `app.use(ElementPlus)` 自带 zh-cn，按需后默认回退英文，`el-table` / `el-empty` 的内置文案会变成 `No Data`。故 `App.vue` 用 `<el-config-provider :locale="zhCn">` 包裹（该组件不产生额外 DOM，不影响布局）。
+
+新增组件时需同时改三处：`src/plugins/element.js` 的导入与 `components` 数组、对应 `.../components/<名>/style/css` 样式行；新增图标改 `src/plugins/icons.js`。漏登记会在运行时报 `Failed to resolve component`，构建期不报错。
 
 ## 演示账号
 

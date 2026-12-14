@@ -95,7 +95,7 @@
 import { ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api from '../api'
-import { ElMessage } from 'element-plus'
+import { ElMessage } from '../plugins/services'
 
 const route = useRoute()
 const router = useRouter()
