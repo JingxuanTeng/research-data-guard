@@ -71,6 +71,17 @@ scripts/                        # 一键启动 / 停止（PowerShell）
 
 ### 0. 一键启动（推荐，Windows）
 
+首次使用需安装 Python 3.12、Node.js 和 MySQL Server 8.0。在仓库根目录运行：
+
+```powershell
+py -3.12 -m venv backend\.venv312
+.\backend\.venv312\Scripts\python.exe -m pip install -r backend\requirements.txt
+npm.cmd ci --prefix frontend
+.\scripts\start.ps1 -Demo
+```
+
+`-Demo` 在本机回环地址 13306 创建独立数据库，首次导入 01 至 11 号 SQL 并生成 `backend/.env`。默认从 `C:\Program Files\MySQL\MySQL Server 8.0\bin` 读取 MySQL 程序，可设置 `RDG_MYSQL_BIN` 指向其他安装目录。演示数据保存在 `.rdg-demo`（兼容旧的 `.git/rdg-demo`），停止前后端时保留。已有配置或目录时不会重新导入种子数据。若使用自己的数据库，请提前配置 `backend/.env` 内的 `DATABASE_URL` 和 `READONLY_DATABASE_URL`。后续启动可直接运行以下命令。
+
 ```powershell
 .\scripts\start.ps1            # 检查 MySQL → 拉起后端(8000) + 前端(5173) → 等待就绪 → 打开浏览器
 .\scripts\start.ps1 -NoBrowser # 不自动开浏览器（远程桌面 / 只想跑服务时用）
@@ -80,12 +91,14 @@ scripts/                        # 一键启动 / 停止（PowerShell）
 脚本特性：
 
 - **幂等**：端口已监听则跳过，不会起重复进程，重复执行安全
-- **自检**：MySQL80 服务非 Running 时尝试启动，失败给出中文提示并以退出码 1 结束
+- **自检**：自动复用本机演示库，后端就绪检查读取用户表和版本表。
 - **就绪等待**：后端轮询 `/api/health`、前端轮询 `http://localhost:5173/`，各最多 60 秒
 - **日志**：`backend/backend.log`（stdout）、`backend/backend.err.log`（stderr）、`frontend/dev.log`
 - 脚本需以 UTF-8 BOM 保存（Windows PowerShell 5.1 才能正确解析中文），本仓库已如此保存
 
-### 1. 数据库
+### 1. 手动初始化全新数据库（演示模式跳过此步）
+
+以下脚本会重建业务表并写入演示数据。仅对空白、专用的数据库实例执行。
 
 ```bash
 mysql -u root -p < backend/sql/01_schema.sql
@@ -173,6 +186,14 @@ ECharts 采用**按需引入**（`src/utils/echarts.js` 只注册实际用到的
 | alice | alice123 | 编辑 |
 | bob | bob123 | 审核员 |
 
+## 版本质量与异常影响
+
+- 数据集 → 版本时间线 → 质检看板。标注质量分等于编号非空、标签有效、路径非空且有效标记为真的样本比例乘以 100，无样本不评分。标签按当前字典核对，无合法值列表时检查非空。同一快照可能因字典调整而改变分数。评分只读，不会改写质检记录或发布条件。
+- 看板可按状态和严重度筛选，使用浏览器打印另存为 PDF。报告列出整个版本的分数及当前筛选的异常。
+- 在 V1.0 的 S003 异常旁选择「影响分析」，可核对最多 32 层后续版本及关联实验。相同编号的标签、图片路径、标注框和有效性都一致时标橙色。引用实验需要人工复核，不能据此判断实验指标变化的原因。
+- 在「版本对比」中选 V1.0 和 V1.1，搜索 S003 可定位标签和有效性的变化。
+- 新接口 `GET /api/v1/versions/{id}/quality-profile`，版本差异可传 `detailed=true`，血缘接口可在 `version_id` 外加 `issue_id`。
+
 ## 答辩演示链路
 
 导入 CSV → 质检（异常检出）→ 发布 V1.0 → 实验 E1 → 修复异常 → 生成 V1.1 → 实验 E2 → 实验对比 → 血缘追踪
@@ -259,7 +280,8 @@ ECharts 采用**按需引入**（`src/utils/echarts.js` 只注册实际用到的
 | 唯一约束 / 状态冲突 | 409 | 业务文案（如 `不能移除项目所有者`） | `null` |
 | Pydantic 入参校验 | 422 | `参数校验失败：<字段> <原因>；…` | `{"errors": [...]}`（原始 `loc`/`msg`） |
 | 业务规则拒绝 | 422 | 业务文案（如 `至少选择一条要修复的异常`） | `null` |
-| 未捕获异常 | 500 | `服务器内部错误: <首行摘要>`（堆栈进日志） | `null` |
+| 未捕获异常 | 500 | `服务器内部错误，请稍后重试`（堆栈进日志） | `null` |
+| 数据库连接不可用 | 503 | 检查数据库服务和后端连接配置 | `null` |
 
 前端 `src/api/index.js` 拦截器把 `message` 归一化到 `error.apiMessage`，并在 `detail` 非字符串时回填该文案（旧页面继续读 `e.response.data.detail` 也不会渲染 `[object Object]`）；401 仅在**非登录页**跳转，避免登录失败被整页刷新吞掉提示。
 

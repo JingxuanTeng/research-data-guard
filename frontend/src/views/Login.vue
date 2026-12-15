@@ -11,15 +11,15 @@
           <el-input v-model="form.password" type="password" placeholder="密码" prefix-icon="Lock" size="large" show-password />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="handleLogin" :loading="loading" size="large" style="width:100%">
+          <el-button type="primary" native-type="submit" :loading="loading" size="large" style="width:100%">
             登录
           </el-button>
         </el-form-item>
       </el-form>
       <el-alert v-if="errorMsg" :title="errorMsg" type="error" show-icon :closable="false" />
       <div class="login-hint">
-        <p>演示账号：admin / alice / bob</p>
-        <p>密码：任意（种子数据中密码为占位hash）</p>
+        <p>演示账号与密码</p>
+        <p>admin / admin　·　alice / alice123　·　bob / bob123</p>
       </div>
     </div>
   </div>
@@ -37,6 +37,7 @@ const errorMsg = ref('')
 const form = ref({ username: 'admin', password: 'admin' })
 
 const handleLogin = async () => {
+  if (loading.value) return
   loading.value = true
   errorMsg.value = ''
   try {
@@ -47,7 +48,7 @@ const handleLogin = async () => {
       errorMsg.value = res.message || '登录失败'
     }
   } catch (e) {
-    errorMsg.value = e.response?.data?.detail || e.response?.data?.message || '登录失败，请检查用户名密码'
+    errorMsg.value = e.response?.data?.detail || e.response?.data?.message || '无法连接登录服务，请检查后端是否启动'
   } finally {
     loading.value = false
   }
@@ -56,7 +57,7 @@ const handleLogin = async () => {
 
 <style scoped>
 .login-container {
-  height: 100vh;
+  min-height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -72,5 +73,5 @@ const handleLogin = async () => {
 .login-title { font-size: 28px; text-align: center; color: #333; margin-bottom: 4px; }
 .login-subtitle { text-align: center; color: #999; margin-bottom: 32px; }
 .login-form { margin-bottom: 16px; }
-.login-hint { margin-top: 16px; font-size: 12px; color: #bbb; text-align: center; }
+.login-hint { margin-top: 16px; font-size: 12px; color: #606777; line-height: 1.8; text-align: center; }
 </style>

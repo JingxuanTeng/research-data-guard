@@ -65,6 +65,13 @@ for (const file of vueFiles) {
     violations.push(`${rel}: 禁止整包引入 echarts（应 import echarts from '../utils/echarts'）`)
   }
 
+  // 文件内本地导入的子组件（如 import QualitySummary from './QualitySummary.vue'）由 <script setup> 直接提供，
+  // 不需要全局注册，扫描时跳过，避免把本地组件误判为缺失图标。
+  const localComponents = new Set()
+  for (const im of src.matchAll(/import\s+([A-Z][A-Za-z0-9]*)\s+from\s+['"]\.{1,2}\//g)) {
+    localComponents.add(im[1])
+  }
+
   const start = src.indexOf('<template>')
   const end = src.lastIndexOf('</template>')
   if (start === -1 || end === -1) continue
@@ -77,7 +84,7 @@ for (const file of vueFiles) {
     if (tag.startsWith('el-')) {
       if (!usedEl.has(tag)) usedEl.set(tag, new Set())
       usedEl.get(tag).add(rel)
-    } else if (/^[A-Z]/.test(tag)) {
+    } else if (/^[A-Z]/.test(tag) && !localComponents.has(tag)) {
       if (!usedIcons.has(tag)) usedIcons.set(tag, new Set())
       usedIcons.get(tag).add(rel)
     }

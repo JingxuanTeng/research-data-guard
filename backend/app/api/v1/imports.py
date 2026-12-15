@@ -1,7 +1,7 @@
 """导入与质检接口"""
 import csv
-import io
 import hashlib
+import io
 import json
 import re
 from datetime import datetime
@@ -24,6 +24,36 @@ router = APIRouter(prefix="/imports", tags=["导入与质检"])
 
 EXPECTED_HEADERS = ["sample_no", "image_path", "label", "bbox_json"]
 OPTIONAL_HEADERS = ["numeric_value"]
+IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp")
+
+
+def _bbox_keys(rule: QualityRule) -> list[str]:
+    """读取 bbox_json 格式规则的必填键；兼容 {"keys":[...]} 与 ["x","y","w","h"] 两种写法。"""
+    try:
+        params = json.loads(rule.params or "{}")
+    except (ValueError, RecursionError):
+        return []
+    keys = params.get("keys") if isinstance(params, dict) else params
+    if isinstance(keys, list) and all(isinstance(key, str) for key in keys):
+        return keys
+    return []
+
+
+def _reject_json_constant(value: str):
+    raise ValueError(f"无效的 JSON 常量: {value}")
+
+
+def _bbox_format_issue(value: str, required_keys: list[str]) -> str | None:
+    try:
+        bbox = json.loads(value, parse_constant=_reject_json_constant)
+    except (ValueError, RecursionError):
+        return "bbox_json 不是合法的 JSON"
+    if not isinstance(bbox, dict):
+        return "bbox_json 必须是 JSON 对象"
+    missing_keys = [key for key in required_keys if key not in bbox]
+    if missing_keys:
+        return f"bbox_json 缺少字段：{', '.join(missing_keys)}"
+    return None
 
 
 def _signal_message(exc: Exception, fallback: str) -> str:
@@ -33,7 +63,7 @@ def _signal_message(exc: Exception, fallback: str) -> str:
     m = re.search(r"\((?:1644|45000),\s*'([^']+)'\)", text_msg)
     if m:
         return m.group(1).strip()
-    return f"{fallback}: {text_msg.splitlines()[0][:200]}"
+    return fallback
 
 
 def _allowed_labels(db: Session, dataset_id: int) -> set[str]:
@@ -45,13 +75,17 @@ def _allowed_labels(db: Session, dataset_id: int) -> set[str]:
 
 
 def _precheck_rows(rows: list[dict], rules: list[QualityRule], allowed_labels: set[str]) -> list[dict]:
-    """按导入预检规则（required/unique/enum）重算预检异常，返回结构化明细。
+    """按导入预检规则（required/unique/enum/format）重算预检异常，返回结构化明细。
 
     与版本级质检 sp_run_quality_check 分离：预检异常不落 quality_issue（version_id 非空约束），
     只存 import_batch.issue_count 冗余列；异常 CSV 下载时由本函数按 rows_json 重算。
     """
     def find_rule(rule_type: str, field_name: str) -> QualityRule | None:
         return next((r for r in rules if r.rule_type == rule_type and r.field_name == field_name), None)
+
+    path_format_rule = find_rule("format", "image_path")
+    bbox_format_rule = find_rule("format", "bbox_json") or find_rule("json_format", "bbox_json")
+    required_bbox_keys = _bbox_keys(bbox_format_rule) if bbox_format_rule else []
 
     issues: list[dict] = []
     seen: set[str] = set()
@@ -60,34 +94,46 @@ def _precheck_rows(rows: list[dict], rules: list[QualityRule], allowed_labels: s
         sample_no = (row.get("sample_no") or "").strip()
         image_path = (row.get("image_path") or "").strip()
         label = (row.get("label") or "").strip()
+        bbox_str = (row.get("bbox_json") or "").strip()
 
         rule = find_rule("required", "sample_no")
         if not sample_no and rule:
-            issues.append({"line": line, "field": "sample_no", "reason": "样本编号必填但为空",
+            issues.append({"line": line, "field": "sample_no", "reason": "sample_no必填但为空",
                            "raw_value": "", "sample_no": "", "rule_id": rule.rule_id, "severity": rule.severity})
 
         if sample_no and sample_no in seen:
             rule = find_rule("unique", "sample_no")
             if rule:
-                issues.append({"line": line, "field": "sample_no", "reason": f"样本编号重复: {sample_no}",
+                issues.append({"line": line, "field": "sample_no", "reason": f"sample_no={sample_no}重复",
                                "raw_value": sample_no, "sample_no": sample_no, "rule_id": rule.rule_id, "severity": rule.severity})
         if sample_no:
             seen.add(sample_no)
 
         rule = find_rule("required", "label")
         if not label and rule:
-            issues.append({"line": line, "field": "label", "reason": "标签必填但为空",
-                           "raw_value": "", "sample_no": sample_no, "rule_id": rule.rule_id, "severity": rule.severity})
-
-        rule = find_rule("required", "image_path")
-        if not image_path and rule:
-            issues.append({"line": line, "field": "image_path", "reason": "图片路径必填但为空",
+            issues.append({"line": line, "field": "label", "reason": "label必填但为空",
                            "raw_value": "", "sample_no": sample_no, "rule_id": rule.rule_id, "severity": rule.severity})
 
         rule = find_rule("enum", "label")
         if label and allowed_labels and label not in allowed_labels and rule:
-            issues.append({"line": line, "field": "label", "reason": f"标签非法: {label} 不在合法值列表",
+            issues.append({"line": line, "field": "label", "reason": f"label={label}不在合法值列表中",
                            "raw_value": label, "sample_no": sample_no, "rule_id": rule.rule_id, "severity": rule.severity})
+
+        rule = find_rule("required", "image_path")
+        if not image_path and rule:
+            issues.append({"line": line, "field": "image_path", "reason": "image_path必填但为空",
+                           "raw_value": "", "sample_no": sample_no, "rule_id": rule.rule_id, "severity": rule.severity})
+        elif image_path and path_format_rule and not image_path.lower().endswith(IMAGE_SUFFIXES):
+            issues.append({"line": line, "field": "image_path", "reason": "image_path 的文件后缀不是支持的图片格式",
+                           "raw_value": image_path, "sample_no": sample_no,
+                           "rule_id": path_format_rule.rule_id, "severity": path_format_rule.severity})
+
+        if bbox_str and bbox_format_rule:
+            detail = _bbox_format_issue(bbox_str, required_bbox_keys)
+            if detail:
+                issues.append({"line": line, "field": "bbox_json", "reason": detail,
+                               "raw_value": bbox_str, "sample_no": sample_no,
+                               "rule_id": bbox_format_rule.rule_id, "severity": bbox_format_rule.severity})
 
     return issues
 
@@ -100,16 +146,28 @@ async def upload_csv(
     user: SysUser = Depends(get_current_user),
 ):
     content = await file.read()
-    text = content.decode("utf-8-sig")
-    reader = csv.DictReader(io.StringIO(text))
+    try:
+        csv_text = content.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(status_code=422, detail="CSV 文件须使用 UTF-8 编码") from exc
 
-    # 结构级校验：必需表头必须匹配（numeric_value 为可选数值列）
-    headers = reader.fieldnames or []
-    if set(EXPECTED_HEADERS) - set(headers):
-        raise HTTPException(
-            status_code=422,
-            detail=f"表头不匹配，期望: {EXPECTED_HEADERS}，实际: {headers}",
-        )
+    # 结构级校验：严格解析 CSV，提前拦截列数不一致/引号格式错误（numeric_value 为可选数值列）
+    reader = csv.DictReader(io.StringIO(csv_text, newline=""), strict=True)
+    try:
+        headers = reader.fieldnames or []
+        if set(EXPECTED_HEADERS) - set(headers):
+            raise HTTPException(
+                status_code=422,
+                detail=f"表头不匹配，期望: {EXPECTED_HEADERS}，实际: {headers}",
+            )
+
+        rows = []
+        for row_no, row in enumerate(reader, start=1):
+            if None in row or None in row.values():
+                raise HTTPException(status_code=422, detail=f"第 {row_no} 条数据的列数与表头不一致")
+            rows.append(row)
+    except csv.Error as exc:
+        raise HTTPException(status_code=422, detail="CSV 格式错误，请检查引号和分隔符") from exc
 
     dataset = db.query(Dataset).filter(Dataset.dataset_id == dataset_id).first()
     if not dataset:
@@ -120,7 +178,6 @@ async def upload_csv(
     rules = db.query(QualityRule).filter(QualityRule.dataset_id == dataset_id).all()
     allowed_labels = _allowed_labels(db, dataset_id)
 
-    rows = list(reader)
     checksum = hashlib.sha256(content).hexdigest()
 
     # 幂等保护：同一文件（校验和相同）重复上传直接返回业务错误，避免命中 uk_file_checksum 唯一约束导致 500
@@ -146,7 +203,7 @@ async def upload_csv(
         batch_id=batch.batch_id, filename=file.filename,
         checksum=checksum, row_count=len(rows), is_valid=1,
         # 原始文本与解析后的行一并入库，后续建版本由存储过程在数据库侧展开
-        content=text, rows_json=json.dumps(rows, ensure_ascii=False),
+        content=csv_text, rows_json=json.dumps(rows, ensure_ascii=False),
     )
     db.add(import_file)
     db.commit()
@@ -283,7 +340,12 @@ def run_quality_check(
     version = db.query(DatasetVersion).filter(DatasetVersion.version_id == version_id).first()
     if not version:
         raise HTTPException(status_code=404, detail="版本不存在")
+    if version.dataset_id != dataset_id:
+        raise HTTPException(status_code=404, detail="该数据集下不存在此版本")
     require_dataset_role(db, user, dataset_id, "editor")
+
+    if version.status != "draft":
+        raise HTTPException(status_code=409, detail="仅草稿版本可重新执行质检")
 
     try:
         result = db.execute(

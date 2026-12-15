@@ -44,6 +44,22 @@ def _run_recheck(db: Session, version_id: int, dataset_id: int) -> dict:
     }
 
 
+def _repair_value(field: str, value: str):
+    if field not in ("sample_no", "image_path", "label", "bbox_json"):
+        raise HTTPException(status_code=422, detail="不支持修复该字段")
+    if not value.strip():
+        raise HTTPException(status_code=422, detail="修复值不能为空")
+    if field != "bbox_json":
+        return value
+    try:
+        parsed = json.loads(value)
+    except ValueError:
+        parsed = None
+    if not isinstance(parsed, (dict, list)):
+        raise HTTPException(status_code=422, detail="标注框必须是 JSON 对象或数组")
+    return parsed
+
+
 @router.post("")
 def repair_and_create_version(req: RepairRequest, db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
     """修复异常并生成新版本（全量快照 + 变更）"""
@@ -56,6 +72,13 @@ def repair_and_create_version(req: RepairRequest, db: Session = Depends(get_db),
     require_version_role(db, user, issue.version_id, "editor")
 
     from_version = db.query(DatasetVersion).filter(DatasetVersion.version_id == issue.version_id).first()
+
+    if issue.sample_no != req.sample_no:
+        raise HTTPException(status_code=422, detail="样本编号与异常记录不一致")
+    new_val = _repair_value(req.field_name, req.new_value)
+    if db.query(DatasetVersion).filter_by(dataset_id=from_version.dataset_id,
+                                          version_no=req.new_version_no).first():
+        raise HTTPException(status_code=409, detail="版本号已存在，请选择其他版本号")
 
     # 创建新版本（全量快照）
     new_version = DatasetVersion(
@@ -92,15 +115,8 @@ def repair_and_create_version(req: RepairRequest, db: Session = Depends(get_db),
         raise HTTPException(status_code=404, detail=f"样本{req.sample_no}不存在")
 
     old_val = getattr(target, req.field_name, None)
-    if req.field_name == "bbox_json":
-        try:
-            new_val = json.loads(req.new_value)
-        except json.JSONDecodeError:
-            new_val = req.new_value
-        old_val = json.dumps(old_val) if old_val else None
-    else:
-        new_val = req.new_value
-
+    if req.field_name == "bbox_json" and old_val is not None:
+        old_val = json.dumps(old_val)
     setattr(target, req.field_name, new_val)
     target.is_valid = 1
 
@@ -222,19 +238,10 @@ def batch_repair(req: BatchRepairRequest, db: Session = Depends(get_db), user: S
                 raise HTTPException(
                     status_code=404,
                     detail=f"异常#{item.issue_id}对应样本{issue.sample_no}在当前版本中不存在")
-            if item.field_name not in ("sample_no", "image_path", "label", "bbox_json"):
-                raise HTTPException(status_code=422, detail=f"字段{item.field_name}不可修复")
-
-            old_val = getattr(target, item.field_name, None)
-            if item.field_name == "bbox_json":
-                try:
-                    new_val = json.loads(item.new_value)
-                except json.JSONDecodeError:
-                    new_val = item.new_value
-                old_val = json.dumps(old_val) if old_val else None
-            else:
-                new_val = item.new_value
-
+            new_val = _repair_value(item.field_name, item.new_value)
+            old_val = getattr(target, item.field_name)
+            if item.field_name == "bbox_json" and old_val is not None:
+                old_val = json.dumps(old_val)
             setattr(target, item.field_name, new_val)
             target.is_valid = 1
 
@@ -262,12 +269,9 @@ def batch_repair(req: BatchRepairRequest, db: Session = Depends(get_db), user: S
         dataset_id = from_version.dataset_id
         repaired_sample_nos = {issue_map[i.issue_id].sample_no for i in req.items}
         db.commit()
-    except HTTPException:
+    except Exception:
         db.rollback()
         raise
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"批量修复失败: {str(e).splitlines()[0][:160]}")
 
     db.refresh(new_version)
 

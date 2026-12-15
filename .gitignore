@@ -14,6 +14,7 @@ dist/
 build/
 
 # Environment
+/.rdg-demo/
 .env
 .env.local
 

@@ -4,15 +4,24 @@
     <div class="page-card">
       <h2>数据血缘追踪</h2>
       <p class="ln-sub">
-        版本级：输入版本ID，追踪所有受影响的下游节点（版本演进、实验引用、异常修复指向）。
+        版本级：输入版本ID（或从质检看板带 <code>version_id</code>/<code>issue_id</code> 跳转），追踪最多 32 层后续版本及其引用实验。
         样本级：输入样本编号（如 S003），查看其出现过的版本链与受影响实验结果。
       </p>
       <div class="ln-toolbar">
-        <el-input v-model="versionId" placeholder="版本ID (如 1)" type="number" style="width:200px" />
+        <el-input v-model="versionId" :disabled="loading" @input="clearSelection" placeholder="版本ID (如 1)" type="number" style="width:200px" />
         <el-button type="primary" @click="trace" :loading="loading">追踪影响</el-button>
       </div>
 
       <div v-if="result">
+        <div class="metrics">
+          <span>后续版本 <b>{{ result.nodes.length - experiments.length - 1 }}</b></span>
+          <span>引用实验 <b>{{ experiments.length }}</b></span>
+          <span v-if="result.sample_no">保留原样本的实验 <b>{{ experiments.filter(n => n.sample_state === 'same').length }}</b></span>
+          <el-button link type="primary" @click="$router.push(`/versions/${result.source_version.version_id}/issues`)">查看源版本质检</el-button>
+        </div>
+        <p v-if="result.sample_no" class="explain">
+          异常 #{{ result.issue_id }} · 样本 {{ result.sample_no }}　对比标签、路径、标注框和有效性。橙色节点仍保留相同内容，建议先复核相关实验。引用关系不能证明实验结果已受影响。
+        </p>
         <el-alert
           :title="`源版本: ${result.source_version.version_no} (${result.source_version.status})`"
           type="info"
@@ -36,11 +45,16 @@
               <el-icon v-if="row.node_type === 'version'"><Document /></el-icon>
               <el-icon v-else-if="row.node_type === 'experiment'"><DataAnalysis /></el-icon>
               <el-icon v-else><Warning /></el-icon>
-              {{ row.node_type }}
+              {{ row.node_type === 'version' ? '版本' : '实验' }}
             </template>
           </el-table-column>
           <el-table-column prop="node_id" label="ID" width="80" />
           <el-table-column prop="label" label="标签" min-width="160" />
+          <el-table-column v-if="result.sample_no" label="样本对比" width="140">
+            <template #default="{ row }">
+              <el-tag :type="row.sample_state === 'same' ? 'warning' : 'info'">{{ row.depth ? states[row.sample_state] : '源样本' }}</el-tag>
+            </template>
+          </el-table-column>
           <el-table-column prop="path" label="路径" min-width="220" />
         </el-table>
       </div>
@@ -149,17 +163,29 @@
 </template>
 
 <script setup>
-import { ref, computed, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, nextTick, watch, onMounted, onBeforeUnmount } from 'vue'
+import { useRoute } from 'vue-router'
 import api from '../api'
 import { ElMessage } from '../plugins/services'
 import echarts from '../utils/echarts'
 
-// ---------------- 版本级血缘 ----------------
+const route = useRoute()
 const versionId = ref('1')
+const issueId = ref(null)
 const result = ref(null)
 const loading = ref(false)
 const chartRef = ref(null)
+const states = {same:'与源一致', changed:'内容已变', absent:'无此编号', unknown:'无法核对'}
+const experiments = computed(() => result.value?.nodes.filter(n => n.node_type === 'experiment') || [])
 let chart = null
+let request = 0
+
+function clearSelection() {
+  issueId.value = null
+  result.value = null
+  chart?.dispose()
+  chart = null
+}
 
 // ---------------- 样本级影响追踪 ----------------
 const sampleNo = ref('S003')
@@ -181,17 +207,21 @@ const issueStatusTag = (s) => (s === 'open' ? 'danger' : s === 'repaired' ? 'suc
 
 // ---------------- 版本级：递归影响图 ----------------
 const trace = async () => {
-  if (!versionId.value) return
+  if (!/^[1-9][0-9]*$/.test(String(versionId.value))) return ElMessage.warning('请输入正整数版本 ID')
+  const id = ++request
   loading.value = true
   try {
-    const res = await api.get(`/lineage/impact?version_id=${versionId.value}`)
-    result.value = res.data.data || null
+    const res = await api.get('/lineage/impact', { params: { version_id: versionId.value, issue_id: issueId.value } })
+    if (id !== request) return
+    result.value = res.data.data
     await nextTick()
-    renderChart()
+    if (id === request) renderChart()
   } catch (e) {
+    if (id !== request) return
+    result.value = null
     ElMessage.error(e.apiMessage || '追踪失败')
   } finally {
-    loading.value = false
+    if (id === request) loading.value = false
   }
 }
 
@@ -202,40 +232,30 @@ const renderChart = () => {
 
   const nodes = result.value.nodes.map(n => ({
     id: `${n.node_type}_${n.node_id}`,
-    name: n.label || `${n.node_type}#${n.node_id}`,
+    name: n.label,
     symbolSize: n.depth === 0 ? 60 : 40,
     itemStyle: {
-      color: n.node_type === 'version' ? '#409eff' : n.node_type === 'experiment' ? '#67c23a' : '#e6a23c'
+      color: n.sample_state === 'same' ? '#dd8029' : n.node_type === 'version' ? '#5269cd' : '#20997f'
     },
   }))
 
-  const edges = []
-  for (let i = 1; i < result.value.nodes.length; i++) {
-    const n = result.value.nodes[i]
-    const pathParts = n.path.split(' > ')
-    if (pathParts.length >= 2) {
-      const parentId = pathParts[pathParts.length - 2]
-      const parent = result.value.nodes.find(p => String(p.node_id) === parentId)
-      if (parent) {
-        edges.push({
-          source: `${parent.node_type}_${parent.node_id}`,
-          target: `${n.node_type}_${n.node_id}`,
-        })
-      }
-    }
-  }
+  const edges = result.value.nodes.filter(n => n.parent_id != null).map(n => ({
+    source: `version_${n.parent_id}`,
+    target: `${n.node_type}_${n.node_id}`,
+  }))
 
   chart.setOption({
     title: { text: '异常影响追踪图', left: 'center' },
-    tooltip: {},
+    tooltip: { renderMode: 'richText' },
     series: [{
       type: 'graph',
       layout: 'force',
       data: nodes,
       links: edges,
+      edgeSymbol: ['none', 'arrow'],
       roam: true,
       label: { show: true, position: 'right' },
-      force: { repulsion: 200, edgeLength: 120 },
+      force: { repulsion: 380, edgeLength: 135 },
       lineStyle: { color: '#aaa', curveness: 0.1 },
     }],
   })
@@ -300,16 +320,26 @@ const handleResize = () => {
   if (chart) chart.resize()
 }
 
-onMounted(async () => {
+onMounted(() => {
   window.addEventListener('resize', handleResize)
-  await trace()
-  await querySample()
+  querySample()
 })
 
+watch(() => route.query, (query) => {
+  request++
+  loading.value = false
+  clearSelection()
+  versionId.value = String(query.version_id || '1')
+  issueId.value = query.issue_id || null
+  trace()
+}, { immediate: true })
+
 onBeforeUnmount(() => {
+  request++
   window.removeEventListener('resize', handleResize)
   if (chart) { chart.dispose(); chart = null }
 })
+
 </script>
 
 <style scoped>
@@ -318,4 +348,8 @@ onBeforeUnmount(() => {
 .ln-sample-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
 .ln-section-title { margin: 0 0 8px; font-size: 14px; color: #303133; }
 .ln-count { font-weight: 400; font-size: 12px; color: #909399; margin-left: 8px; }
+.metrics { display:flex; align-items:center; gap:24px; flex-wrap:wrap; font-size:14px; color:#526077 }
+.metrics b { margin-left:6px; font-size:22px; color:#374790 }
+.explain { line-height:1.7; color:#7b451b; background:#fff6ea; padding:12px; border-radius:6px }
+.metrics, .explain { margin-bottom:16px }
 </style>

@@ -21,7 +21,7 @@
                 <p style="color:#999;margin:4px 0">
                   状态: <el-tag :type="v.status === 'released' ? 'success' : 'warning'" size="small">{{ v.status }}</el-tag>
                   | 样本数: {{ v.sample_count }}
-                  | Open异常: {{ v.issue_open_count }}
+                  | 未解决异常: {{ v.issue_open_count }}
                 </p>
               </div>
               <div>
@@ -48,7 +48,7 @@
       </el-timeline>
 
       <!-- 版本对比弹窗 -->
-      <el-dialog v-model="compareVisible" title="版本对比" width="760px">
+      <el-dialog v-model="compareVisible" title="版本对比" width="min(920px, 94vw)">
         <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
           <div style="display:flex;align-items:center;gap:8px">
             <span style="color:#666">对比前</span>
@@ -77,29 +77,34 @@
           <el-button type="primary" :loading="diffLoading" @click="runDiff">开始对比</el-button>
         </div>
 
-        <el-table
-          v-if="diffDone"
-          :data="diffRows"
-          v-loading="diffLoading"
-          stripe
-          style="margin-top:16px"
-        >
-          <el-table-column prop="diff_type" label="差异类型" width="110">
-            <template #default="{ row }">
-              <el-tag :type="diffTagType(row.diff_type)" size="small">{{ row.diff_type }}</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="sample_no" label="样本编号" width="140" />
-          <el-table-column label="对比前 label" min-width="150">
-            <template #default="{ row }">{{ formatLabel(row.label_a) }}</template>
-          </el-table-column>
-          <el-table-column label="对比后 label" min-width="150">
-            <template #default="{ row }">{{ formatLabel(row.label_b) }}</template>
-          </el-table-column>
-          <template #empty>
-            <div style="color:#999;padding:8px 0">两个版本样本完全一致</div>
-          </template>
-        </el-table>
+        <section v-if="diffDone">
+          <div class="filters">
+            <button v-for="(name,key) in categories" :key="key" :aria-pressed="category === key"
+              @click="category = key">{{ name }} {{ counts[key] }}</button>
+            <el-input v-model="search" clearable placeholder="搜索样本编号" style="width:190px" />
+          </div>
+          <el-table :data="visibleRows" max-height="400" stripe
+            :empty-text="diffRows.length ? '未找到匹配的样本' : '两个版本的样本完全一致'">
+            <el-table-column label="类型" width="80">
+              <template #default="{ row }">
+                <el-tag :type="diffTagType(row.diff_type)" size="small">{{ categories[row.diff_type] }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column prop="sample_no" label="样本编号" width="130" />
+            <el-table-column label="字段变化" min-width="350">
+              <template #header>
+                <div class="change"><span>字段</span><span>对比前</span><span>对比后</span></div>
+              </template>
+              <template #default="{ row }">
+                <div class="change" v-for="key in row.fields" :key="key">
+                  <span>{{ fields[key] }}</span>
+                  <span :class="{old:row.diff_type !== 'added'}">{{ row.diff_type === 'added' ? '—' : display(key,row[key+'_a']) }}</span>
+                  <span :class="{new:row.diff_type !== 'removed'}">{{ row.diff_type === 'removed' ? '—' : display(key,row[key+'_b']) }}</span>
+                </div>
+              </template>
+            </el-table-column>
+          </el-table>
+        </section>
         <div v-else-if="diffLoading" v-loading="true" style="height:80px;margin-top:16px"></div>
 
         <template #footer>
@@ -156,8 +161,24 @@ const diffDone = ref(false)
 
 const formatDate = (d) => d ? new Date(d).toLocaleString('zh-CN') : '-'
 
-/** label 为空时占位显示 */
-const formatLabel = (label) => (label === null || label === undefined || label === '') ? '-' : label
+const fields = { label:'标签', path:'图片路径', bbox:'标注框', valid:'有效性' }
+const categories = { all:'全部', added:'新增', removed:'删除', changed:'修改' }
+const category = ref('all')
+const search = ref('')
+const counts = computed(() => {
+  const totals = { all:diffRows.value.length, added:0, removed:0, changed:0 }
+  for (const row of diffRows.value) totals[row.diff_type]++
+  return totals
+})
+const visibleRows = computed(() => diffRows.value.filter(row =>
+  (category.value === 'all' || row.diff_type === category.value) &&
+  row.sample_no.toLowerCase().includes(search.value.trim().toLowerCase())))
+function display(key, value) {
+  if (value == null) return '空值'
+  if (value === '') return '空字符串'
+  if (key === 'valid') return value ? '有效' : '无效'
+  return value
+}
 
 /** 差异类型对应的 el-tag 颜色：added 绿 / removed 红 / changed 橙 */
 const diffTagType = (diffType) => {
@@ -194,13 +215,17 @@ const openCompare = () => {
   const desc = versionsDesc.value
   versionA.value = desc[1].version_id
   versionB.value = desc[0].version_id
-  diffRows.value = []
-  diffDone.value = false
+  resetDiff()
   compareVisible.value = true
 }
 
 /** 切换版本后清空上一次对比结果，避免展示过期数据 */
+let generation = 0
 const resetDiff = () => {
+  generation++
+  diffLoading.value = false
+  category.value = 'all'
+  search.value = ''
   diffRows.value = []
   diffDone.value = false
 }
@@ -215,19 +240,23 @@ const runDiff = async () => {
     ElMessage.warning('不能选择同一个版本进行对比')
     return
   }
+  resetDiff()
+  const id = generation
   diffLoading.value = true
   try {
     const res = await api.get('/versions/diff', {
-      params: { a: versionA.value, b: versionB.value },
+      params: { a: versionA.value, b: versionB.value, detailed: true },
     })
-    diffRows.value = res.data.data || []
+    if (id !== generation) return
+    diffRows.value = res.data.data.map(row => ({
+      ...row, fields: Object.keys(fields).filter(key =>
+        row.diff_type !== 'changed' || row[key+'_a'] !== row[key+'_b'])
+    }))
     diffDone.value = true
   } catch (e) {
-    diffRows.value = []
-    diffDone.value = false
-    ElMessage.error('版本对比失败')
+    if (id === generation) ElMessage.error(e.apiMessage || '版本对比失败')
   } finally {
-    diffLoading.value = false
+    if (id === generation) diffLoading.value = false
   }
 }
 
@@ -317,3 +346,13 @@ const confirmRestore = async () => {
 
 onMounted(fetchVersions)
 </script>
+
+<style scoped>
+.filters { display:flex; flex-wrap:wrap; gap:8px; margin:20px 0 10px }
+.filters button { padding:6px 12px; border:1px solid #dce1ed; border-radius:6px; background:white; color:#454e67; cursor:pointer }
+.filters button[aria-pressed=true] { background:#edf2ff; border-color:#6378da; color:#354bad }
+.change { display:grid; grid-template-columns:74px 1fr 1fr; gap:8px; margin:3px 0 }
+.change span { padding:3px 6px; white-space:pre-wrap; overflow-wrap:anywhere; min-width:0 }
+.old { background:#fff0ef; color:#a3342d }
+.new { background:#e6f8ef; color:#146442 }
+</style>

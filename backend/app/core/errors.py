@@ -16,6 +16,7 @@ import logging
 from typing import Any
 
 from fastapi import Request
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -81,8 +82,12 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 
 async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     logger.exception("未捕获异常: %s %s", request.method, request.url.path)
-    first_line = str(exc).splitlines()[0] if str(exc) else exc.__class__.__name__
-    return JSONResponse(
-        status_code=500,
-        content=error_body(500, f"服务器内部错误: {first_line[:200]}"),
-    )
+    return JSONResponse(status_code=500, content=error_body(500, "服务器内部错误，请稍后重试"))
+
+
+async def database_error_handler(request: Request, exc: SQLAlchemyError) -> JSONResponse:
+    logger.exception("数据库操作失败: %s %s", request.method, request.url.path)
+    if isinstance(exc, OperationalError) or request.url.path == "/api/health":
+        return JSONResponse(status_code=503, content=error_body(
+            503, "数据库暂不可用，请检查数据库服务和后端连接配置"))
+    return JSONResponse(status_code=500, content=error_body(500, "数据操作失败，请稍后重试"))

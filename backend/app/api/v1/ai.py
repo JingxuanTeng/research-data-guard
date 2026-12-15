@@ -144,8 +144,7 @@ def _execute_readonly(ro_db: Session, sql: str) -> tuple[list[str], list[dict]]:
         ]
         return columns, rows
     except DBAPIError as e:
-        msg = e.orig.args[1] if getattr(e, "orig", None) and len(e.orig.args) > 1 else str(e)
-        raise HTTPException(status_code=400, detail=f"只读查询执行失败: {msg}")
+        raise HTTPException(status_code=400, detail="只读查询失败，请检查查询字段和访问权限") from e
 
 
 def _fallback_sql(question: str, project_id: int | None) -> tuple[str, str]:
@@ -408,7 +407,7 @@ def text_to_sql(
             raise
         except Exception as exc:
             mode = "fallback"
-            fallback_reason = str(exc)
+            fallback_reason = "模型服务暂不可用，已切换到本地统计查询"
             sql, explanation = _fallback_sql(req.question, scoped_project_id)
 
     safe_sql = validate_readonly_sql(sql)

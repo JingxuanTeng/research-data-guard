@@ -1,4 +1,4 @@
-"""血缘追踪接口（递归CTE，答辩高潮）"""
+"""按版本、异常样本追踪下游快照及实验引用。"""
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import text
@@ -6,66 +6,88 @@ from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.models.sys_user import SysUser
 from app.models.dataset_version import DatasetVersion
+from app.core.permissions import require_version_role
 from app.models.sample_record import SampleRecord
 from app.models.experiment import Experiment
 from app.models.quality_rule import QualityIssue
-from app.schemas.experiment import LineageNode
 from app.schemas.common import success
 
 router = APIRouter(prefix="/lineage", tags=["血缘追踪"])
 
 
 @router.get("/impact")
-def impact_trace(version_id: int, db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
-    """递归CTE：从指定版本出发，追踪所有受影响的下游节点（版本演进→实验引用）"""
-    v = db.query(DatasetVersion).filter(DatasetVersion.version_id == version_id).first()
+def impact_trace(
+    version_id: int, issue_id: int | None = None,
+    db: Session = Depends(get_db), user: SysUser = Depends(get_current_user),
+):
+    """同数据集版本树和引用实验。可按异常样本核对各版本快照。"""
+    v = db.get(DatasetVersion, version_id)
     if not v:
         raise HTTPException(status_code=404, detail="版本不存在")
+    require_version_role(db, user, version_id, "viewer")
+    sample_no = None
+    if issue_id is not None:
+        issue = db.get(QualityIssue, issue_id)
+        if not issue or issue.version_id != version_id:
+            raise HTTPException(status_code=404, detail="该版本下不存在此异常")
+        sample_no = issue.sample_no
+        if not sample_no:
+            raise HTTPException(status_code=422, detail="此异常缺少样本编号，请按版本追踪")
 
     sql = text("""
-        WITH RECURSIVE impact AS (
-            SELECT CAST('version' AS CHAR(10)) AS node_type, version_id AS node_id, 0 AS depth,
-                   CAST(version_no AS CHAR(200)) AS path
+        WITH RECURSIVE tree AS (
+            SELECT version_id, version_no, status, 0 AS depth,
+                   CAST(NULL AS UNSIGNED) AS parent_id, CAST(version_no AS CHAR(1024)) AS path
               FROM dataset_version WHERE version_id = :vid
             UNION ALL
-            SELECT CAST(e.to_type AS CHAR(10)), e.to_id, i.depth + 1, CONCAT(i.path, ' > ', e.to_id)
-              FROM impact i
-              JOIN v_lineage_edge e ON e.from_type = i.node_type AND e.from_id = i.node_id
-             WHERE i.depth < 6
+            SELECT v.version_id, v.version_no, v.status, t.depth + 1,
+                   t.version_id, CONCAT(t.path, ' > ', v.version_no)
+              FROM tree t JOIN dataset_version v ON v.parent_version_id = t.version_id
+             WHERE v.dataset_id = :ds AND t.depth < 32
+        ), snapshots AS (
+            SELECT t.*,
+                   CASE WHEN :sn IS NULL THEN NULL
+                        WHEN src.sample_id IS NULL THEN 'unknown'
+                        WHEN s.sample_id IS NULL THEN 'absent'
+                        WHEN (BINARY s.label <=> BINARY src.label)
+                         AND (BINARY s.image_path <=> BINARY src.image_path)
+                         AND (s.bbox_json <=> src.bbox_json)
+                         AND s.is_valid = src.is_valid THEN 'same'
+                        ELSE 'changed' END AS sample_state
+              FROM tree t
+              LEFT JOIN sample_record s ON s.version_id = t.version_id AND s.sample_no = :sn
+              LEFT JOIN sample_record src ON src.version_id = :vid AND src.sample_no = :sn
         )
-        SELECT node_type, node_id, depth, path FROM impact ORDER BY depth, node_id
+        SELECT 'version' AS node_type, version_id AS node_id, depth, path, parent_id,
+               CONCAT(version_no, ' (', status, ')') AS label, sample_state
+          FROM snapshots
+        UNION ALL
+        SELECT 'experiment', e.experiment_id, t.depth + 1, CONCAT(t.path, ' > ', e.name),
+               t.version_id, e.name, t.sample_state
+          FROM snapshots t JOIN experiment e ON e.version_id = t.version_id
+          JOIN dataset d ON d.dataset_id = :ds AND e.project_id = d.project_id
+        ORDER BY depth, node_type DESC, node_id
     """)
-
-    result = db.execute(sql, {"vid": version_id}).mappings().all()
-
-    nodes = []
-    for r in result:
-        label = None
-        if r["node_type"] == "version":
-            dv = db.query(DatasetVersion).filter(DatasetVersion.version_id == r["node_id"]).first()
-            label = f"{dv.version_no} ({dv.status})" if dv else None
-        elif r["node_type"] == "experiment":
-            exp = db.query(Experiment).filter(Experiment.experiment_id == r["node_id"]).first()
-            label = exp.name if exp else None
-        elif r["node_type"] == "issue":
-            iss = db.query(QualityIssue).filter(QualityIssue.issue_id == r["node_id"]).first()
-            label = f"Issue#{iss.issue_id} ({iss.status})" if iss else None
-
-        nodes.append(LineageNode(
-            node_type=r["node_type"], node_id=r["node_id"],
-            depth=r["depth"], path=r["path"], label=label,
-        ).model_dump())
-
+    rows = db.execute(sql, {"vid": version_id, "ds": v.dataset_id, "sn": sample_no}).mappings()
     return success(data={
         "source_version": {"version_id": v.version_id, "version_no": v.version_no, "status": v.status},
-        "nodes": nodes,
+        "issue_id": issue_id, "sample_no": sample_no,
+        "nodes": [dict(row) for row in rows],
     })
 
 
 @router.get("/edges")
 def list_edges(db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
     """查询所有血缘边（视图 v_lineage_edge）"""
-    result = db.execute(text("SELECT * FROM v_lineage_edge")).mappings().all()
+    result = db.execute(text("""
+        SELECT edge.* FROM v_lineage_edge edge
+        LEFT JOIN quality_issue i ON edge.from_type = 'issue' AND i.issue_id = edge.from_id
+        JOIN dataset_version v ON v.version_id = COALESCE(i.version_id, edge.from_id)
+        JOIN dataset d ON d.dataset_id = v.dataset_id
+        WHERE :admin = 1 OR EXISTS (
+            SELECT 1 FROM project_member m WHERE m.project_id = d.project_id AND m.user_id = :uid
+        )
+    """), {"admin": user.role == "admin", "uid": user.user_id}).mappings().all()
     return success(data=[dict(r) for r in result])
 
 

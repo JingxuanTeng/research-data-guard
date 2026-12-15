@@ -6,6 +6,9 @@
     幂等启动：端口已监听则跳过，不产生重复进程；启动后轮询就绪再打开浏览器。
     日志：backend/backend.log（stdout）、backend/backend.err.log（stderr）、frontend/dev.log。
 
+.PARAMETER Demo
+    在本机独立端口 13306 首次初始化演示数据库，后续自动复用。
+
 .PARAMETER NoBrowser
     指定后不自动打开浏览器（服务器/远程桌面场景用）。
 
@@ -14,6 +17,7 @@
     .\scripts\start.ps1 -NoBrowser
 #>
 param(
+    [switch]$Demo,
     [switch]$NoBrowser
 )
 
@@ -116,25 +120,20 @@ if (-not (Test-Path $pythonExe)) {
 }
 
 # ---------- 1. MySQL 服务 ----------
-Write-Step "检查 MySQL 服务（MySQL80）..."
-$mysqlSvc = Get-Service -Name 'MySQL80' -ErrorAction SilentlyContinue
-if ($null -eq $mysqlSvc) {
-    Write-Err "未找到 MySQL80 服务。请确认 MySQL 8 已安装，或改用 Docker Compose 启动。"
-    exit 1
-}
-if ($mysqlSvc.Status -ne 'Running') {
-    Write-Warn "MySQL80 当前状态：$($mysqlSvc.Status)，尝试启动..."
-    try {
-        Start-Service -Name 'MySQL80' -ErrorAction Stop
-        Start-Sleep -Seconds 2
-        Write-Ok "MySQL80 已启动"
-    } catch {
-        Write-Err "MySQL80 启动失败：$($_.Exception.Message)"
-        Write-Host "        请以管理员身份运行 PowerShell 后重试：Start-Service MySQL80" -ForegroundColor Gray
-        exit 1
+$envFile = Join-Path $backendDir '.env'
+$demoConfigured = (Test-Path $envFile) -and (Select-String -Path $envFile -Pattern '^DATABASE_URL=.*@127\.0\.0\.1:13306/research_data_guard' -Quiet)
+if ($Demo -or $demoConfigured) {
+    Write-Step "检查本机独立演示库（13306）..."
+    if (Test-PortListening -Port 13306) {
+        if (-not $demoConfigured) { throw '端口 13306 已被占用，已取消初始化。' }
+    } else {
+        & $pythonExe (Join-Path $PSScriptRoot 'demo_db.py')
+        if ($LASTEXITCODE -ne 0) { throw '演示库启动失败。请检查 MySQL 8 安装路径及配置。' }
     }
+} elseif ((Test-Path $envFile) -or $env:DATABASE_URL) {
+    Write-Step "使用已配置的数据库，等待后端检查连接。"
 } else {
-    Write-Ok "MySQL80 正在运行"
+    throw '缺少数据库配置。首次创建本机独立演示库请运行 .\scripts\start.ps1 -Demo，或配置 backend/.env。'
 }
 
 # ---------- 2. 后端（8000） ----------
@@ -169,7 +168,7 @@ Write-Step "等待后端就绪：$backendHealth（最多 60 秒）"
 if (Wait-HttpReady -Url $backendHealth -TimeoutSec 60) {
     Write-Ok "后端已就绪"
 } else {
-    Write-Err "后端 60 秒内未就绪，请查看 backend/backend.log 与 backend/backend.err.log"
+    Write-Err "后端或数据库 60 秒内未就绪，请检查 backend/.env 和 backend/backend.err.log"
     exit 1
 }
 
