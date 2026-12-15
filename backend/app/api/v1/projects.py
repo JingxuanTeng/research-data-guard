@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import get_current_user
-from app.core.permissions import require_owner
+from app.core.permissions import require_owner, PERMISSION_MATRIX, ROLE_RANK
 from app.models.sys_user import SysUser
 from app.models.project import Project, ProjectMember
 from app.schemas.project import ProjectCreate, ProjectOut, MemberAdd, MemberRoleUpdate, MemberOut
@@ -17,6 +17,21 @@ def list_projects(db: Session = Depends(get_db), user: SysUser = Depends(get_cur
     projects = db.query(Project).join(ProjectMember, ProjectMember.project_id == Project.project_id) \
         .filter(ProjectMember.user_id == user.user_id).all()
     return success(data=[ProjectOut.model_validate(p).model_dump() for p in projects])
+
+
+@router.get("/permissions-matrix")
+def permissions_matrix(user: SysUser = Depends(get_current_user)):
+    """返回「动作 × 项目内角色」的允许/拒绝矩阵（admin 全放行，不在矩阵内）。"""
+    roles = ["viewer", "reviewer", "editor", "owner"]
+    matrix = {
+        action: {role: ROLE_RANK[role] >= ROLE_RANK[min_role] for role in roles}
+        for action, min_role in PERMISSION_MATRIX.items()
+    }
+    return success(data={
+        "roles": roles,
+        "actions": list(PERMISSION_MATRIX.keys()),
+        "matrix": matrix,
+    })
 
 
 @router.post("")

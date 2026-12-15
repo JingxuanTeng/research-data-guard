@@ -11,11 +11,17 @@ class VersionOut(BaseModel):
     status: str
     sample_count: int
     issue_open_count: int
+    quality_score: float | None = None
     published_at: datetime.datetime | None
     created_by: int
     created_at: datetime.datetime
     class Config:
         from_attributes = True
+
+
+class RestoreRequest(BaseModel):
+    """历史版本恢复为 draft 的请求体。"""
+    new_version_no: str
 
 
 class VersionSummary(BaseModel):

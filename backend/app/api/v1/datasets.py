@@ -9,13 +9,16 @@ from app.models.dataset import Dataset, DatasetSchema
 from app.models.quality_rule import QualityRule
 from app.schemas.dataset import (
     DatasetCreate, DatasetOut, SchemaOut, SchemaCreate, SchemaUpdate,
-    QualityRuleCreate, QualityRuleOut,
+    QualityRuleCreate, QualityRuleOut, QualityRuleUpdate,
 )
 from app.schemas.common import success
 
 router = APIRouter(prefix="/datasets", tags=["数据集"])
 
 FIELD_TYPES = {"string", "number", "json", "label"}
+RULE_TYPES = {"required", "unique", "range", "enum", "format",
+              "json_format", "class_imbalance", "referential_integrity"}
+SEVERITIES = {"high", "medium", "low"}
 
 
 @router.get("")
@@ -122,6 +125,41 @@ def add_rule(dataset_id: int, req: QualityRuleCreate, db: Session = Depends(get_
 def list_rules(dataset_id: int, db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
     rules = db.query(QualityRule).filter(QualityRule.dataset_id == dataset_id).all()
     return success(data=[QualityRuleOut.model_validate(r).model_dump() for r in rules])
+
+
+@router.put("/{dataset_id}/rules/{rule_id}")
+def update_rule(dataset_id: int, rule_id: int, req: QualityRuleUpdate,
+                db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
+    """更新质检规则（启用/停用/阈值/参数等，字段级可选更新）。"""
+    r = db.query(QualityRule).filter(
+        QualityRule.rule_id == rule_id, QualityRule.dataset_id == dataset_id).first()
+    if not r:
+        raise HTTPException(status_code=404, detail="规则不存在")
+    require_dataset_role(db, user, dataset_id, "editor")
+
+    if req.rule_name is not None:
+        r.rule_name = req.rule_name
+    if req.rule_type is not None:
+        if req.rule_type not in RULE_TYPES:
+            raise HTTPException(status_code=422, detail=f"规则类型非法，可选: {sorted(RULE_TYPES)}")
+        r.rule_type = req.rule_type
+    if req.field_name is not None:
+        r.field_name = req.field_name
+    if req.params is not None:
+        r.params = req.params
+    if req.severity is not None:
+        if req.severity not in SEVERITIES:
+            raise HTTPException(status_code=422, detail=f"严重度非法，可选: {sorted(SEVERITIES)}")
+        r.severity = req.severity
+    if req.enabled is not None:
+        if req.enabled not in (0, 1):
+            raise HTTPException(status_code=422, detail="enabled 取值非法，仅允许 0 或 1")
+        r.enabled = req.enabled
+    if req.threshold is not None:
+        r.threshold = req.threshold
+
+    db.commit()
+    return success(data=QualityRuleOut.model_validate(r).model_dump())
 
 
 @router.delete("/{dataset_id}/rules/{rule_id}")

@@ -2,7 +2,7 @@
 import json
 from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import or_
+from sqlalchemy import or_, text
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import get_current_user
@@ -13,10 +13,35 @@ from app.models.sample_record import SampleRecord, SampleRecordHist
 from app.models.quality_rule import QualityIssue
 from app.models.repair_record import RepairRecord
 from app.models.audit_log import AuditLog
+from app.api.v1.imports import _signal_message
 from app.schemas.version import RepairRequest, BatchRepairRequest, VersionOut
+from app.schemas.quality import QualityIssueOut
 from app.schemas.common import success
 
 router = APIRouter(prefix="/repairs", tags=["数据修复"])
+
+
+def _run_recheck(db: Session, version_id: int, dataset_id: int) -> dict:
+    """应用层编排的自动复检：修复提交后调用 sp_run_quality_check(...,'auto') 并回读。"""
+    try:
+        result = db.execute(
+            text("CALL sp_run_quality_check(:v, :d, 'auto')"),
+            {"v": version_id, "d": dataset_id},
+        )
+        row = result.mappings().first()
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=_signal_message(e, "自动复检失败"))
+
+    open_issues = db.query(QualityIssue).filter(
+        QualityIssue.version_id == version_id, QualityIssue.status == "open"
+    ).order_by(QualityIssue.issue_id).all()
+    return {
+        "score": float(row["score"]) if row and row["score"] is not None else None,
+        "run_id": row["run_id"] if row else None,
+        "open_issues": [QualityIssueOut.model_validate(i).model_dump() for i in open_issues],
+    }
 
 
 @router.post("")
@@ -107,12 +132,23 @@ def repair_and_create_version(req: RepairRequest, db: Session = Depends(get_db),
         detail=f"修复异常#{issue.issue_id}，创建新版本{req.new_version_no}",
     )
     db.add(audit)
+    new_version_id = new_version.version_id
+    dataset_id = from_version.dataset_id
+    repaired_sample_no = req.sample_no
     db.commit()
+
+    # 自动复检（应用层编排，不在触发器内触发质检，避免改同表报错）
+    recheck = _run_recheck(db, new_version_id, dataset_id)
+    resolved = not any(o["sample_no"] == repaired_sample_no for o in recheck["open_issues"])
+    recheck["resolved"] = resolved
+    if not resolved:
+        recheck["message"] = "修复未完全解决：该样本仍存在 open 异常"
 
     return success(data={
         "new_version": VersionOut.model_validate(new_version).model_dump(),
         "repair_id": repair.repair_id,
         "hist_id": hist.hist_id,
+        "recheck": recheck,
     })
 
 
@@ -222,6 +258,9 @@ def batch_repair(req: BatchRepairRequest, db: Session = Depends(get_db), user: S
             entity_id=new_version.version_id, action="repair_batch",
             detail=f"批量修复 {len(repaired)} 条异常，创建新版本{req.new_version_no}",
         ))
+        new_version_id = new_version.version_id
+        dataset_id = from_version.dataset_id
+        repaired_sample_nos = {issue_map[i.issue_id].sample_no for i in req.items}
         db.commit()
     except HTTPException:
         db.rollback()
@@ -231,10 +270,22 @@ def batch_repair(req: BatchRepairRequest, db: Session = Depends(get_db), user: S
         raise HTTPException(status_code=500, detail=f"批量修复失败: {str(e).splitlines()[0][:160]}")
 
     db.refresh(new_version)
+
+    # 自动复检（应用层编排）
+    recheck = _run_recheck(db, new_version_id, dataset_id)
+    resolved = all(
+        not any(o["sample_no"] == sn for o in recheck["open_issues"])
+        for sn in repaired_sample_nos
+    )
+    recheck["resolved"] = resolved
+    if not resolved:
+        recheck["message"] = "修复未完全解决：仍有样本存在 open 异常"
+
     return success(data={
         "new_version": VersionOut.model_validate(new_version).model_dump(),
         "repaired_count": len(repaired),
         "items": repaired,
+        "recheck": recheck,
     })
 
 
@@ -269,3 +320,17 @@ def list_repairs_by_version(
         "repair_detail": r.repair_detail,
         "created_at": str(r.created_at),
     } for r in repairs])
+
+
+@router.get("/version/{version_id}/before-after")
+def repair_before_after(version_id: int, db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
+    """修复前后对比：脱敏视图 v_repair_overview + 行级变更历史 sample_record_hist。"""
+    rows = db.execute(text("""
+        SELECT vo.repair_id, vo.sample_no, h.field_name, h.old_value, h.new_value,
+               vo.issue_status, vo.from_version_no, vo.to_version_no, vo.operator_name, vo.created_at
+          FROM v_repair_overview vo
+          JOIN sample_record_hist h ON h.repair_id = vo.repair_id
+         WHERE vo.from_version_id = :vid OR vo.to_version_id = :vid
+         ORDER BY vo.repair_id, h.hist_id
+    """), {"vid": version_id}).mappings().all()
+    return success(data=[dict(r) for r in rows])

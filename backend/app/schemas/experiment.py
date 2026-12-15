@@ -3,11 +3,26 @@ from pydantic import BaseModel
 import datetime
 
 
+class ExperimentVersionIn(BaseModel):
+    version_id: int
+    purpose: str = "train"
+
+
+class ExperimentConfigIn(BaseModel):
+    hyperparams: dict | None = None
+    random_seed: int | None = None
+    environment: str | None = None
+    code_version: str | None = None
+
+
 class ExperimentCreate(BaseModel):
     project_id: int
-    version_id: int
     name: str
     description: str | None = None
+    # 兼容旧调用：主版本；多绑定场景由 versions 提供
+    version_id: int | None = None
+    versions: list[ExperimentVersionIn] = []
+    config: ExperimentConfigIn | None = None
 
 
 class ExperimentOut(BaseModel):
@@ -18,6 +33,25 @@ class ExperimentOut(BaseModel):
     description: str | None
     status: str
     created_by: int
+    created_at: datetime.datetime
+    class Config:
+        from_attributes = True
+
+
+class ExperimentVersionOut(BaseModel):
+    experiment_id: int
+    version_id: int
+    purpose: str
+    class Config:
+        from_attributes = True
+
+
+class ExperimentConfigOut(BaseModel):
+    experiment_id: int
+    hyperparams: dict | None
+    random_seed: int | None
+    environment: str | None
+    code_version: str | None
     created_at: datetime.datetime
     class Config:
         from_attributes = True

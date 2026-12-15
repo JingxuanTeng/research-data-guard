@@ -1,0 +1,103 @@
+===== [1w] full_scan =====
+SQL: SELECT COUNT(*) FROM idx_bench IGNORE INDEX (idx_bench_comp, idx_bench_cover) WHERE version_id = 1 AND status = 'open' AND severity = 'high'
+EXPLAIN: type=ALL key=None rows_est=10329 Extra=Using where
+EXPLAIN ANALYZE:
+-> Aggregate: count(0)  (cost=1057 rows=1) (actual time=3.1..3.1 rows=1 loops=1)
+    -> Filter: ((idx_bench.severity = 'high') and (idx_bench.`status` = 'open') and (idx_bench.version_id = 1))  (cost=1057 rows=1) (actual time=3.07..3.1 rows=33 loops=1)
+        -> Table scan on idx_bench  (cost=1057 rows=10329) (actual time=0.151..1.99 rows=10000 loops=1)
+
+
+===== [1w] composite =====
+SQL: SELECT COUNT(*) FROM idx_bench WHERE version_id = 1 AND status = 'open' AND severity = 'high'
+EXPLAIN: type=ref key=idx_bench_comp rows_est=33 Extra=Using where; Using index
+EXPLAIN ANALYZE:
+-> Aggregate: count(0)  (cost=6.87 rows=1) (actual time=0.034..0.034 rows=1 loops=1)
+    -> Filter: ((idx_bench.severity = 'high') and (idx_bench.`status` = 'open'))  (cost=3.57 rows=33) (actual time=0.0193..0.0306 rows=33 loops=1)
+        -> Covering index lookup on idx_bench using idx_bench_comp (version_id=1, status='open', severity='high')  (cost=3.57 rows=33) (actual time=0.0177..0.0228 rows=33 loops=1)
+
+
+===== [1w] covering =====
+SQL: SELECT COUNT(*) FROM idx_bench WHERE label = 'car' AND is_valid = 1
+EXPLAIN: type=ref key=idx_bench_cover rows_est=1715 Extra=Using index
+EXPLAIN ANALYZE:
+-> Aggregate: count(0)  (cost=351 rows=1) (actual time=0.844..0.844 rows=1 loops=1)
+    -> Covering index lookup on idx_bench using idx_bench_cover (label='car', is_valid=1)  (cost=179 rows=1715) (actual time=0.0706..0.752 rows=1715 loops=1)
+
+
+===== [10w] full_scan =====
+SQL: SELECT COUNT(*) FROM idx_bench IGNORE INDEX (idx_bench_comp, idx_bench_cover) WHERE version_id = 1 AND status = 'open' AND severity = 'high'
+EXPLAIN: type=ALL key=None rows_est=100329 Extra=Using where
+EXPLAIN ANALYZE:
+-> Aggregate: count(0)  (cost=10057 rows=1) (actual time=53.6..53.6 rows=1 loops=1)
+    -> Filter: ((idx_bench.severity = 'high') and (idx_bench.`status` = 'open') and (idx_bench.version_id = 1))  (cost=10057 rows=1) (actual time=52.9..53.6 rows=333 loops=1)
+        -> Table scan on idx_bench  (cost=10057 rows=100329) (actual time=0.685..36.2 rows=100000 loops=1)
+
+
+===== [10w] composite =====
+SQL: SELECT COUNT(*) FROM idx_bench WHERE version_id = 1 AND status = 'open' AND severity = 'high'
+EXPLAIN: type=ref key=idx_bench_comp rows_est=333 Extra=Using where; Using index
+EXPLAIN ANALYZE:
+-> Aggregate: count(0)  (cost=67 rows=1) (actual time=0.122..0.122 rows=1 loops=1)
+    -> Filter: ((idx_bench.severity = 'high') and (idx_bench.`status` = 'open'))  (cost=33.7 rows=333) (actual time=0.0338..0.11 rows=333 loops=1)
+        -> Covering index lookup on idx_bench using idx_bench_comp (version_id=1, status='open', severity='high')  (cost=33.7 rows=333) (actual time=0.0328..0.0653 rows=333 loops=1)
+
+
+===== [10w] covering =====
+SQL: SELECT COUNT(*) FROM idx_bench WHERE label = 'car' AND is_valid = 1
+EXPLAIN: type=ref key=idx_bench_cover rows_est=29980 Extra=Using index
+EXPLAIN ANALYZE:
+-> Aggregate: count(0)  (cost=6123 rows=1) (actual time=3.87..3.87 rows=1 loops=1)
+    -> Covering index lookup on idx_bench using idx_bench_cover (label='car', is_valid=1)  (cost=3125 rows=29980) (actual time=0.152..3.26 rows=17143 loops=1)
+
+
+===== [50w] full_scan =====
+SQL: SELECT COUNT(*) FROM idx_bench IGNORE INDEX (idx_bench_comp, idx_bench_cover) WHERE version_id = 1 AND status = 'open' AND severity = 'high'
+EXPLAIN: type=ALL key=None rows_est=501034 Extra=Using where
+EXPLAIN ANALYZE:
+-> Aggregate: count(0)  (cost=50440 rows=1) (actual time=361..361 rows=1 loops=1)
+    -> Filter: ((idx_bench.severity = 'high') and (idx_bench.`status` = 'open') and (idx_bench.version_id = 1))  (cost=50440 rows=1) (actual time=358..361 rows=1666 loops=1)
+        -> Table scan on idx_bench  (cost=50440 rows=501034) (actual time=1.62..239 rows=500000 loops=1)
+
+
+===== [50w] composite =====
+SQL: SELECT COUNT(*) FROM idx_bench WHERE version_id = 1 AND status = 'open' AND severity = 'high'
+EXPLAIN: type=ref key=idx_bench_comp rows_est=1666 Extra=Using where; Using index
+EXPLAIN ANALYZE:
+-> Aggregate: count(0)  (cost=334 rows=1) (actual time=0.424..0.424 rows=1 loops=1)
+    -> Filter: ((idx_bench.severity = 'high') and (idx_bench.`status` = 'open'))  (cost=168 rows=1666) (actual time=0.0279..0.385 rows=1666 loops=1)
+        -> Covering index lookup on idx_bench using idx_bench_comp (version_id=1, status='open', severity='high')  (cost=168 rows=1666) (actual time=0.0269..0.224 rows=1666 loops=1)
+
+
+===== [50w] covering =====
+SQL: SELECT COUNT(*) FROM idx_bench WHERE label = 'car' AND is_valid = 1
+EXPLAIN: type=ref key=idx_bench_cover rows_est=150154 Extra=Using index
+EXPLAIN ANALYZE:
+-> Aggregate: count(0)  (cost=30667 rows=1) (actual time=16.6..16.6 rows=1 loops=1)
+    -> Covering index lookup on idx_bench using idx_bench_cover (label='car', is_valid=1)  (cost=15652 rows=150154) (actual time=0.121..14.2 rows=85715 loops=1)
+
+
+===== [100w] full_scan =====
+SQL: SELECT COUNT(*) FROM idx_bench IGNORE INDEX (idx_bench_comp, idx_bench_cover) WHERE version_id = 1 AND status = 'open' AND severity = 'high'
+EXPLAIN: type=ALL key=None rows_est=991860 Extra=Using where
+EXPLAIN ANALYZE:
+-> Aggregate: count(0)  (cost=100228 rows=1) (actual time=491..491 rows=1 loops=1)
+    -> Filter: ((idx_bench.severity = 'high') and (idx_bench.`status` = 'open') and (idx_bench.version_id = 1))  (cost=100228 rows=1) (actual time=483..491 rows=3333 loops=1)
+        -> Table scan on idx_bench  (cost=100228 rows=991860) (actual time=0.505..319 rows=1e+6 loops=1)
+
+
+===== [100w] composite =====
+SQL: SELECT COUNT(*) FROM idx_bench WHERE version_id = 1 AND status = 'open' AND severity = 'high'
+EXPLAIN: type=ref key=idx_bench_comp rows_est=3333 Extra=Using where; Using index
+EXPLAIN ANALYZE:
+-> Aggregate: count(0)  (cost=669 rows=1) (actual time=0.949..0.949 rows=1 loops=1)
+    -> Filter: ((idx_bench.severity = 'high') and (idx_bench.`status` = 'open'))  (cost=335 rows=3333) (actual time=0.0421..0.863 rows=3333 loops=1)
+        -> Covering index lookup on idx_bench using idx_bench_comp (version_id=1, status='open', severity='high')  (cost=335 rows=3333) (actual time=0.0408..0.502 rows=3333 loops=1)
+
+
+===== [100w] covering =====
+SQL: SELECT COUNT(*) FROM idx_bench WHERE label = 'car' AND is_valid = 1
+EXPLAIN: type=ref key=idx_bench_cover rows_est=280764 Extra=Using index
+EXPLAIN ANALYZE:
+-> Aggregate: count(0)  (cost=57343 rows=1) (actual time=47.1..47.1 rows=1 loops=1)
+    -> Covering index lookup on idx_bench using idx_bench_cover (label='car', is_valid=1)  (cost=29266 rows=280764) (actual time=0.133..40.6 rows=171429 loops=1)
+

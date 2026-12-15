@@ -1,7 +1,7 @@
 /**
  * Element Plus 按需注册（组件 / 指令 / 样式）。
  *
- * 清单由模板实扫得出（`<el-*>` 标签 34 个、`v-loading` 指令、`ElMessage` / `ElMessageBox` 服务）。
+ * 清单由模板实扫得出（`<el-*>` 标签 35 个（含 App.vue）、`v-loading` 指令、`ElMessage` / `ElMessageBox` 服务）。
  *
  * **必须从组件深层入口导入**（`element-plus/es/components/<名>/index.mjs`），不要写 `from 'element-plus'`：
  * 根入口 `es/index.mjs` 在模块顶层执行 `makeInstaller([...全量组件])`，属于有副作用的顶层调用，

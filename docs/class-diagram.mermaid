@@ -1,0 +1,97 @@
+classDiagram
+    class Dataset {
+        +int dataset_id
+        +int project_id
+        +str name
+        +str description
+    }
+    class DatasetVersion {
+        +int version_id
+        +int dataset_id
+        +str version_no
+        +int parent_version_id
+        +str status
+        +int sample_count
+        +int issue_open_count
+        +Decimal quality_score
+        +datetime published_at
+    }
+    class SampleRecord {
+        +int sample_id
+        +int version_id
+        +str sample_no
+        +str image_path
+        +str label
+        +JSON bbox_json
+        +Decimal numeric_value
+        +int is_valid
+    }
+    class QualityRule {
+        +int rule_id
+        +int dataset_id
+        +str rule_type
+        +str field_name
+        +str params
+        +str severity
+        +bool enabled
+        +str threshold
+    }
+    class QualityIssue {
+        +int issue_id
+        +int version_id
+        +int rule_id
+        +str sample_no
+        +str severity
+        +str status
+        +str detail
+        +int repaired_in_version_id
+    }
+    class QualityCheckRun {
+        +int run_id
+        +int version_id
+        +int dataset_id
+        +Decimal score
+        +int sample_total
+        +int distinct_issue_samples
+        +int issue_count
+        +JSON rule_breakdown
+        +str triggered_by
+        +datetime run_at
+    }
+    class Experiment {
+        +int experiment_id
+        +int project_id
+        +int version_id
+        +str name
+        +str status
+    }
+    class ExperimentVersion {
+        +int experiment_id
+        +int version_id
+        +str purpose
+    }
+    class ExperimentConfig {
+        +int experiment_id
+        +JSON hyperparams
+        +int random_seed
+        +str environment
+        +str code_version
+    }
+    class ImportBatch {
+        +int batch_id
+        +int dataset_id
+        +int record_count
+        +int issue_count
+        +str status
+    }
+
+    Dataset "1" --> "*" DatasetVersion
+    DatasetVersion "1" --> "*" SampleRecord
+    DatasetVersion "1" --> "*" QualityIssue
+    DatasetVersion "1" --> "*" QualityCheckRun
+    Dataset "1" --> "*" QualityRule
+    QualityRule "1" --> "*" QualityIssue
+    Experiment "1" --> "*" ExperimentVersion
+    DatasetVersion "1" --> "*" ExperimentVersion
+    Experiment "1" --> "1" ExperimentConfig
+    Dataset "1" --> "*" ImportBatch

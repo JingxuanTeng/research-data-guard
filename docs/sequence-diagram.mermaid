@@ -1,0 +1,62 @@
+sequenceDiagram
+    autonumber
+    participant FE as 前端
+    participant IM as imports.py
+    participant DB as MySQL
+
+    Note over FE,DB: 导入 → 建版本 → 质检 → 评分回写 (R2/R3/R9)
+    FE->>IM: POST /imports/{ds}/upload (CSV)
+    IM->>DB: INSERT import_batch(issue_count) / import_file(rows_json)
+    IM-->>FE: {batch, precheck}
+    FE->>IM: POST /imports/{ds}/create-version
+    IM->>DB: CALL sp_create_version_from_batch(batch, version_no, op)
+    DB-->>IM: {version_id, sample_count}
+    FE->>IM: POST /imports/{ds}/quality-check/{vid}
+    IM->>DB: CALL sp_run_quality_check(vid, ds, 'manual')
+    DB->>DB: 幂等清空open → 8类规则INSERT → fn_quality_score → INSERT quality_check_run → trg回写quality_score
+    DB-->>IM: {issue_count, score, run_id}
+    IM-->>FE: {score, issues}
+
+sequenceDiagram
+    autonumber
+    participant FE as 前端
+    participant RP as repairs.py
+    participant DB as MySQL
+
+    Note over FE,DB: 修复 → 自动复检 (R4)
+    FE->>RP: POST /repairs {issue_id, new_version_no, field_name, new_value}
+    RP->>DB: 校验 issue open + 权限(editor)
+    RP->>DB: 新版本 + 全量快照 + 应用修复 + sample_record_hist + repair_record (单事务 commit)
+    RP->>DB: CALL sp_run_quality_check(new_vid, ds, 'auto')
+    DB-->>RP: {score, open_issues}
+    RP->>RP: resolved = 原样本是否仍存在 open 异常
+    RP-->>FE: {new_version, repair_id, recheck:{score, resolved}}
+
+sequenceDiagram
+    autonumber
+    participant FE as 前端
+    participant LN as lineage.py
+    participant DB as MySQL
+
+    Note over FE,DB: 样本级异常影响追踪 (R7/R8)
+    FE->>LN: GET /lineage/sample/{sample_no}?filter=all
+    LN->>DB: WITH RECURSIVE 版本链 (depth<=6)
+    LN->>DB: JOIN v_impact_sample (实验/异常/修复事实)
+    DB-->>LN: 影响行
+    LN->>LN: CASE 推导 risk(高/中/低) 与 suggestion
+    LN-->>FE: {sample, versions[], impact_rows[]}
+
+sequenceDiagram
+    autonumber
+    participant FE as 前端
+    participant AI as ai.py
+    participant DB as MySQL(rdg_ai_ro)
+
+    Note over FE,DB: AI 智能问数：表格+图表+结论 (R10)
+    FE->>AI: POST /ai/text-to-sql {question}
+    AI->>AI: DeepSeek 生成 SQL 或 fallback 规则
+    AI->>AI: validate_readonly_sql + project scope 校验
+    AI->>DB: 只读查询（脱敏视图）
+    DB-->>AI: columns + rows
+    AI->>AI: 推断 chart 类型 + 回喂 DeepSeek 生成 conclusion
+    AI-->>FE: {sql, rows, chart, conclusion}

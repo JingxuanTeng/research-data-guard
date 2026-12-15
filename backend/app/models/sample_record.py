@@ -1,5 +1,6 @@
 """样本记录表 + 变更历史表 ORM"""
-from sqlalchemy import BigInteger, String, DateTime, ForeignKey, SmallInteger, Text, JSON, func
+from decimal import Decimal
+from sqlalchemy import BigInteger, String, DateTime, ForeignKey, SmallInteger, Text, JSON, Numeric, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
 import datetime
@@ -12,6 +13,8 @@ class SampleRecord(Base):
     sample_no: Mapped[str] = mapped_column(String(64), nullable=False)
     image_path: Mapped[str | None] = mapped_column(String(255))
     label: Mapped[str | None] = mapped_column(String(32))
+    # 通用数值列（置信度/阈值），供 range 规则检测，业务含义由 dataset_schema 标注
+    numeric_value: Mapped[Decimal | None] = mapped_column(Numeric(12, 4))
     bbox_json: Mapped[dict | list | None] = mapped_column(JSON)
     is_valid: Mapped[int] = mapped_column(SmallInteger, default=1)
 

@@ -2,6 +2,7 @@
 import csv
 import io
 import json
+import re
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
@@ -12,7 +13,9 @@ from app.core.permissions import require_version_role
 from app.models.sys_user import SysUser
 from app.models.dataset_version import DatasetVersion
 from app.models.audit_log import AuditLog
-from app.schemas.version import VersionOut, PublishResult
+from app.models.quality_rule import QualityCheckRun
+from app.api.v1.imports import _signal_message
+from app.schemas.version import VersionOut, PublishResult, RestoreRequest
 from app.schemas.common import success
 
 router = APIRouter(prefix="/versions", tags=["版本管理"])
@@ -57,6 +60,57 @@ def get_version_summary(version_id: int, db: Session = Depends(get_db), user: Sy
     if not result:
         raise HTTPException(status_code=404, detail="版本不存在")
     return success(data=dict(result))
+
+
+@router.post("/{version_id}/restore")
+def restore_version(version_id: int, req: RestoreRequest,
+                    db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
+    """历史版本恢复为 draft：克隆样本快照，parent 指向源版本（走 sp_restore_version）。"""
+    v = db.query(DatasetVersion).filter(DatasetVersion.version_id == version_id).first()
+    if not v:
+        raise HTTPException(status_code=404, detail="版本不存在")
+    require_version_role(db, user, version_id, "editor")
+    if not re.fullmatch(r"V\d+\.\d+", req.new_version_no):
+        raise HTTPException(status_code=422, detail="版本号格式非法，应为 V主.次（如 V1.2）")
+
+    try:
+        result = db.execute(
+            text("CALL sp_restore_version(:src, :no, :op)"),
+            {"src": version_id, "no": req.new_version_no, "op": user.user_id},
+        )
+        row = result.mappings().first()
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=_signal_message(e, "恢复版本失败"))
+
+    return success(data=dict(row) if row else {"version_no": req.new_version_no})
+
+
+@router.get("/{version_id}/quality-score")
+def get_quality_score(version_id: int, db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
+    """版本当前质量得分：fn_quality_score 单一口径 + 最近一次质检运行明细。"""
+    v = db.query(DatasetVersion).filter(DatasetVersion.version_id == version_id).first()
+    if not v:
+        raise HTTPException(status_code=404, detail="版本不存在")
+    require_version_role(db, user, version_id, "viewer")
+
+    row = db.execute(
+        text("SELECT fn_quality_score(:vid) AS score"), {"vid": version_id}
+    ).mappings().first()
+    latest = db.query(QualityCheckRun).filter(
+        QualityCheckRun.version_id == version_id
+    ).order_by(QualityCheckRun.run_id.desc()).first()
+
+    return success(data={
+        "version_id": v.version_id,
+        "version_no": v.version_no,
+        "score": float(row["score"]) if row and row["score"] is not None else (
+            float(v.quality_score) if v.quality_score is not None else None),
+        "sample_total": latest.sample_total if latest else v.sample_count,
+        "distinct_issue_samples": latest.distinct_issue_samples if latest else None,
+        "issue_count": latest.issue_count if latest else v.issue_open_count,
+    })
 
 
 @router.post("/{version_id}/publish")
@@ -131,7 +185,8 @@ def export_version_samples(version_id: int, db: Session = Depends(get_db), user:
     filename = f"{v.version_no}-samples.csv"
     return Response(
         content=content.encode("utf-8"),
-        media_type="text/csv; charset=utf-8",
+        # 仅声明 text/csv：Starlette 会按 charset 自动补 "; charset=utf-8"（写死会重复两遍）
+        media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 

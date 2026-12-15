@@ -6,11 +6,11 @@
 
 - **前端**: Vue 3 + Element Plus + ECharts + Pinia + Vue Router
 - **后端**: FastAPI + SQLAlchemy ORM + PyMySQL + JWT
-- **数据库**: MySQL 8（16 张表 + 索引 + 视图 + 存储过程 + 触发器）
+- **数据库**: MySQL 8（**20 张基表**（含冷表 `audit_log_archive` 与冲刺新增 3 表：`quality_check_run`/`experiment_version`/`experiment_config`）+ 61 索引 + 13 视图 + 3 函数 + 8 存储过程 + 23 触发器 + 1 事件）
 
 ## 核心功能
 
-1. **数据导入与质检** — CSV 上传、表头校验、行级质检规则（required/unique/enum/format）
+1. **数据导入与质检** — CSV 上传、表头校验、行级质检规则**8 类**（`required`/`unique`/`enum`/`format`/`range`/`json_format`/`class_imbalance`/`referential_integrity`）、体检报告（分数回写 + 八规则雷达图）
 2. **版本管理** — 全量快照版本控制、发布事务（存储过程校验 open 异常归零）
 3. **异常修复** — 修复异常生成新版本、变更历史追踪、触发器自动回写状态
 4. **实验管理** — 引用已发布版本、行式指标存储
@@ -23,35 +23,43 @@
 ```
 research-data-guard/
 ├── backend/
-│   ├── sql/                    # 数据库脚本
-│   │   ├── 01_schema.sql       # 16 表 DDL（PK/FK/UNIQUE/CHECK）
-│   │   ├── 02_index.sql        # 索引
+│   ├── sql/                    # 数据库脚本（16 支 .sql，按序号执行；另有 backup_db.ps1 备份脚本）
+│   │   ├── 01_schema.sql       # 16 张基线业务表 DDL（PK/FK/UNIQUE/CHECK）
+│   │   ├── 02_index.sql        # 索引（9 个业务索引）
 │   │   ├── 03_view.sql         # 3 个视图（血缘边/版本摘要/实验对比）
 │   │   ├── 04_proc.sql         # 2 个存储过程（发布/对比）
 │   │   ├── 05_trigger.sql      # 5 个触发器（计数维护/回写/审计）
 │   │   ├── 06_seed.sql         # 种子数据（答辩演示）
 │   │   ├── 07_enhance.sql      # 增强：内容持久化/样本数触发器/4 过程/2 函数/3 视图/索引
-│   │   ├── 08_admin.sql        # 运维：最小权限账号 + 审计归档事件
-│   │   ├── 09_partition_audit.sql  # 归档冷表按年分区
-│   │   └── 10_governance.sql   # 治理：归档版本约束放宽 + 审计动作索引
+│   │   ├── 08_admin.sql        # 运维：最小权限账号（rdg_app/rdg_ro）+ 审计归档事件
+│   │   ├── 09_partition_audit.sql  # 归档冷表 audit_log_archive 按年 RANGE 分区（4 分区，至此 17 表）
+│   │   ├── 10_governance.sql   # 治理：归档版本约束放宽 + 审计动作索引
+│   │   ├── 11_immutability_and_ai_readonly.sql  # 防篡改（14 个 BEFORE 触发器，累计 23）+ AI 只读账号 rdg_ai_ro（27 对象 SELECT）
+│   │   ├── 12_verify_perf.sql  # 性能/执行计划自检（EXPLAIN ANALYZE 4 组对比，临时数据跑完自清）
+│   │   ├── 13_sprint_enhance.sql  # 本冲刺结构增量：+3 表 / +3 视图 / +1 函数 / +3 过程 / +2 触发器 / +2 索引 / +5 列 / +6 项授权（至此 20 表）
+│   │   ├── 13_sprint_verify.sql   # 本冲刺自检（只读断言，不改结构/数据）
+│   │   ├── 14_sprint_seed.sql     # 演示数据种子（补齐 4 类规则 → 8 类全覆盖 + 演示 draft 版本 V1.2 + 一次质检，幂等）
+│   │   └── 14_cleanup_exp3.sql    # 实验三并发实验残留清理（按 FK 顺序，DDL 账号执行，可选）
 │   ├── app/
 │   │   ├── core/               # 配置、数据库、安全、依赖、统一错误处理（errors.py）
-│   │   ├── models/             # ORM 模型（16 表）
+│   │   ├── models/             # ORM 模型（19 张表；冷表 audit_log_archive 由归档过程直接 SQL 写入，不建 ORM 模型）
 │   │   ├── schemas/            # Pydantic DTO
-│   │   ├── api/v1/             # 10 个 Router 模块
+│   │   ├── api/v1/             # 12 个 Router 模块（auth/projects/datasets/imports/quality/repairs/versions/experiments/lineage/stats/audit/ai）
 │   │   └── main.py             # FastAPI 入口
 │   ├── requirements.txt        # 运行依赖
 │   ├── requirements-dev.txt    # 测试依赖（pytest/httpx）
 │   ├── tests/                  # pytest 测试
 │   └── .env
+├── docs/                       # 验收文档（PRD / ARCH / PowerDesigner 模型说明 / 数据字典 / 3NF 论证 / 技术验收表 K01–K20 / 测试报告 / 答辩脚本）
+├── experiments/                # 四组实验：01_index_perf / 02_quality_accuracy / 03_concurrency / 04_ml_impact（各含结果记录）
 └── frontend/
     ├── src/
     │   ├── api/                # Axios 封装
     │   ├── stores/             # Pinia（用户/项目）
-    │   ├── router/             # Vue Router
-    │   ├── views/              # 14 个页面
+    │   ├── router/             # Vue Router（9 主导航）
+    │   ├── views/              # 19 个视图（含 Login；本冲刺新增 QualityReport / PermissionMatrix / BatchList / System）
     │   ├── plugins/            # Element Plus 组件 / 图标按需注册清单
-    │   ├── utils/              # 工具（echarts 按需引入）
+    │   ├── utils/              # 工具（echarts 按需引入，本冲刺增注册 Radar/Pie/Gauge）
     │   ├── styles/
     │   └── App.vue
     ├── package.json
@@ -90,7 +98,14 @@ mysql -u root -p < backend/sql/07_enhance.sql
 mysql -u root -p < backend/sql/08_admin.sql
 mysql -u root -p < backend/sql/09_partition_audit.sql
 mysql -u root -p < backend/sql/10_governance.sql
+mysql -u root -p < backend/sql/11_immutability_and_ai_readonly.sql
+mysql -u root -p < backend/sql/12_verify_perf.sql
+mysql -u root -p < backend/sql/13_sprint_enhance.sql
+mysql -u root -p < backend/sql/13_sprint_verify.sql
+mysql -u root -p < backend/sql/14_sprint_seed.sql
 ```
+
+> `13_sprint_verify.sql` 只读自检（断言 32 项）；`14_sprint_seed.sql` 幂等，可重复执行；`14_cleanup_exp3.sql` 仅用于清理实验三并发实验的残留数据（按外键顺序，需 DDL 账号），常规初始化**不需要**执行。
 
 ### 2. 后端
 
@@ -163,6 +178,8 @@ ECharts 采用**按需引入**（`src/utils/echarts.js` 只注册实际用到的
 导入 CSV → 质检（异常检出）→ 发布 V1.0 → 实验 E1 → 修复异常 → 生成 V1.1 → 实验 E2 → 实验对比 → 血缘追踪
 
 ## 数据库能力清单（07~09 脚本新增）
+
+> 本节为 07~09 阶段的增量清单（数字为当时口径）；`13_sprint_enhance.sql` 落地后的**全库当前总数**为 **8 存储过程 / 3 函数 / 13 视图 / 23 触发器（14 BEFORE 防篡改 + 9 AFTER 同步）/ 1 事件 / 61 索引 / 20 表**，本冲刺增量见文末「本冲刺增量」。
 
 **存储过程 7 个**
 
@@ -252,9 +269,9 @@ ECharts 采用**按需引入**（`src/utils/echarts.js` 只注册实际用到的
 # 单元 + 接口冒烟测试（只读，不会污染演示数据）
 cd backend
 pip install -r requirements-dev.txt
-python -m pytest tests -q      # 88 passed
+python -m pytest tests -q      # 108 passed（QA 复验）
 
-# 容器化一键启动（MySQL 自动执行 01→10 脚本）
+# 容器化一键启动（MySQL 首次启动按文件名顺序自动执行 backend/sql 下 01→14 脚本）
 docker compose up -d --build
 # 前端 http://localhost:8080   接口文档 http://localhost:8000/docs
 ```
@@ -262,3 +279,42 @@ docker compose up -d --build
 CI（`.github/workflows/ci.yml`）：MySQL 8 服务容器 → 按序初始化库 → pytest；前端 `npm ci` + `vite build`。
 
 > 说明：本机开发用 `.env` 里的 `rdg_app` 最小权限账号；容器部署用 `rdg_app@'%'`（由 `08_admin.sql` 创建），因为容器间连接不走 localhost。
+
+## 本冲刺增量（13/14 脚本 + 前端 9 导航 + 四组实验 + 验收文档）
+
+### 数据库（`13_sprint_enhance.sql` / `13_sprint_verify.sql` / `14_sprint_seed.sql` / `14_cleanup_exp3.sql`）
+
+- **新表 3**（库内 20 表 = 17 基线 + 3）：`quality_check_run`（质检运行历史，含 `score` 与规则命中明细 `rule_breakdown` JSON）、`experiment_version`（实验 × 版本 M:N，替代 `experiment.version_id`）、`experiment_config`（实验复现配置 1:1，共享主键垂直拆分）
+- **新列 5**：`sample_record.numeric_value`、`quality_rule.enabled` / `threshold`、`dataset_version.quality_score`、`import_batch.issue_count`
+- **规则 8 类**：`quality_rule.rule_type` 由 5 类扩为 8 类（`ck_rule_type` 重建）——新增 `json_format` / `class_imbalance` / `referential_integrity`
+- **视图 3 新增 + 1 重定义**（全库 13 视图）：`v_impact_sample`（样本×版本×实验×异常×修复）、`v_repair_overview`、`v_quality_score`（当前分 + 历次运行）；`v_lineage_edge` 改读 `experiment_version`
+- **函数**：`fn_quality_score(version_id)`（质检得分 = 无 open 异常样本占比 × 100，空版本 100.00）；**过程**：`sp_run_quality_check`（8 类规则版，仅对 draft 版本）、`sp_restore_version`（历史版本克隆为 draft，`FOR UPDATE` 行锁）、`sp_create_version_from_batch` 重定义（`JSON_TABLE` 展开批次行）
+- **触发器**：`trg_qcr_after_insert`（质检得分自动回写 `dataset_version.quality_score`）；`trg_version_before_update` 重定义（已发布/已归档版本 `quality_score` 不可篡改）
+- **索引 2**：`idx_issue_sample`、`idx_batch_status_time`（全库 61 索引）
+- **演示数据种子**（`14_sprint_seed.sql`，幂等）：dataset 1 补齐 `range` / `json_format` / `class_imbalance` / `referential_integrity` 4 条规则（`rule_id` 11~14，规则 8 类全覆盖），并造 1 个演示 draft 版本 V1.2（`version_id=17`，5 样本，S003 `numeric_value=1.5000` 越界）与 1 次质检（`run_id=5`、`score=80.00`、`rule_breakdown={"range":1}`、open 异常 `issue_id=18`）
+- **对象计数**：20 表 / 141 基表列 + 148 视图列 / 13 视图 / 3 函数 / 8 过程 / 23 触发器（14 BEFORE + 9 AFTER）/ 1 事件 / 61 索引 / 33 FK / 9 UK / 6 CHECK；逐表字段见 `docs/数据字典.md`
+
+### 后端
+
+- 接口：质检与体检报告 / 规则配置（`api/v1/quality.py`）、批量修复与修复记录（`repairs.py`）、批次（`imports.py`）、血缘（`lineage.py`）、统计看板（`stats.py`）、成员与权限矩阵（`projects.py`）、AI 只读分析（`ai.py`，`rdg_ai_ro` 27 个对象只读 + SQL 安全拦截）；共 **12 个 Router 模块**
+- 统一错误响应（`core/errors.py`）：越权 403 / 唯一键或状态冲突 409（released 版本质检被防篡改触发器拦截亦返回 409）/ 参数校验 422
+- 测试：pytest **108 passed**（`python -m pytest tests -q`，只读不污染演示数据）
+
+### 前端
+
+- 主导航 **9** 项；新增 4 页：`views/QualityReport.vue`（`/quality` 体检报告）、`PermissionMatrix.vue`（`/projects/:id/permissions`）、`BatchList.vue`（`/datasets/:id/batches`）、`System.vue`（`/system`）；8 个既有视图增强
+- `utils/echarts.js` 增注册 `RadarChart` / `PieChart` / `GaugeChart`；`plugins/icons.js` 14 个图标
+- 构建：`npm run build` **0 error**，全部 JS **1346.89 kB**（QA 复验）
+
+### 四组实验（`experiments/`，均为本机实跑）
+
+| 实验 | 目录与关键文件 | 关键结论 |
+|------|---------------|---------|
+| 实验一 索引与执行计划 | `01_index_perf/{01_setup.sql,02_benchmark.sql,run_benchmark.py,explain_analyze_output.txt,结果记录.md}`（实测库 `rdg_exp01.idx_bench_result` 12 行） | 100w 档：全表扫描 453.152 ms → 复合索引 1.958 ms（**231.4×**，命中 3,333 行）→ 覆盖索引 85.318 ms（**5.3×**，`Using index`）；四档 12 组均无 `Using filesort` / `Using temporary` |
+| 实验二 质检准确度 | `02_quality_accuracy/{run.py,02_global_confusion.txt,02_per_rule_metrics.csv,结果记录.md}` | 逐规则命中/混淆矩阵见 `结果记录.md` |
+| 实验三 并发与锁 | `03_concurrency/{01_scenarios.sql,run_concurrency.py,结果记录.md}` | 五场景：`FOR UPDATE` 阻塞与释放、异常回滚、批量修复整批回滚、发布后改样本被防篡改拦、越权 `1370`；§9 为主库清理记录 |
+| 实验四 ML 影响 | `04_ml_impact/{run.py,04_results.csv,结果记录.md}` | V1.0→V1.1→V1.2：随机森林 Acc 0.6444→0.7556→**0.8889**（F1 0.6485→0.7569→0.8878）；决策树 Acc 0.5556→0.7111→0.9333 |
+
+### 验收文档（`docs/`）
+
+`PRD-sprint-2026-12.md`（需求）、`ARCH-sprint-2026-12.md`（架构）、`PowerDesigner模型说明.md`（CDM/PDM + ER 图）、`数据字典.md`（20 表字段级，information_schema 实查导出）、`3NF论证.md`、`技术验收表-K01-K20.md`（知识点 → 落地载体 → 演示 SQL/预期）、`测试报告.md`、`答辩脚本.md`（后两份由产品经理汇总，若尚未落盘则暂不存在）；另保留既有 `ER模型与3NF设计说明.md` 与 `sequence-diagram.mermaid` / `class-diagram.mermaid` / `ER图_研数盾16表.{png,svg}`（基线 16 表版）。

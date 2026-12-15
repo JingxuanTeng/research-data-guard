@@ -1,9 +1,78 @@
 <template>
   <div>
     <div class="page-card">
-      <h2>数据看板</h2>
+      <h2>数据工作台</h2>
 
       <el-tabs v-model="activeTab" style="margin-top:8px">
+        <!-- ==================== 工作台（新增：/stats/workbench） ==================== -->
+        <el-tab-pane label="工作台" name="workbench">
+          <div class="wb-quick">
+            <span class="wb-quick-label">快捷入口</span>
+            <el-button
+              v-for="q in quickLinks"
+              :key="q.path"
+              size="small"
+              plain
+              @click="$router.push(q.path)"
+            >{{ q.label }}</el-button>
+            <span class="wb-quick-spacer"></span>
+            <el-button type="primary" size="small" :loading="wbLoading" @click="fetchWorkbench">刷新</el-button>
+          </div>
+
+          <el-row :gutter="16">
+            <el-col :span="14">
+              <div class="dash-chart-card">
+                <h3>治理总分趋势（各版本当前质量分）</h3>
+                <div v-loading="wbLoading" class="dash-chart-wrap-inner">
+                  <div v-show="wb.score_trend.length > 0" ref="wbScoreRef" class="dash-chart"></div>
+                  <el-empty
+                    v-if="!wbLoading && wb.score_trend.length === 0"
+                    description="暂无治理总分数据"
+                    :image-size="60"
+                  />
+                </div>
+              </div>
+            </el-col>
+            <el-col :span="10">
+              <div class="dash-chart-card">
+                <h3>异常率排名（open 异常率最高版本）</h3>
+                <div v-loading="wbLoading" class="dash-chart-wrap-inner">
+                  <div v-show="wb.anomaly_ranking.length > 0" ref="wbRankRef" class="dash-chart"></div>
+                  <el-empty
+                    v-if="!wbLoading && wb.anomaly_ranking.length === 0"
+                    description="当前没有 open 异常，异常率排名为空"
+                    :image-size="60"
+                  />
+                </div>
+              </div>
+            </el-col>
+          </el-row>
+
+          <div class="dash-chart-card">
+            <h3>最近质检（quality_check_run 最新 20 次）</h3>
+            <el-table :data="wb.recent_runs" v-loading="wbLoading" stripe size="small">
+              <el-table-column prop="run_id" label="运行ID" width="90" />
+              <el-table-column prop="dataset_id" label="数据集ID" width="100" />
+              <el-table-column prop="version_id" label="版本ID" width="100" />
+              <el-table-column prop="score" label="质量分" width="100" align="right">
+                <template #default="{ row }">{{ formatScore(row.score) }}</template>
+              </el-table-column>
+              <el-table-column prop="sample_total" label="样本数" width="100" align="right" />
+              <el-table-column prop="issue_count" label="open异常" width="110" align="right" />
+              <el-table-column prop="triggered_by" label="触发方式" width="120">
+                <template #default="{ row }">
+                  <el-tag :type="row.triggered_by === 'auto' ? 'warning' : 'info'" size="small" effect="plain">
+                    {{ row.triggered_by === 'auto' ? '自动复检' : '手动质检' }}
+                  </el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="运行时间" min-width="180">
+                <template #default="{ row }">{{ formatDateTime(row.run_at) }}</template>
+              </el-table-column>
+            </el-table>
+          </div>
+        </el-tab-pane>
+
         <!-- ==================== 质检看板 ==================== -->
         <el-tab-pane label="质检看板" name="quality" lazy>
           <div class="dash-toolbar">
@@ -120,8 +189,28 @@ import api from '../api'
 import { ElMessage } from '../plugins/services'
 import echarts from '../utils/echarts'
 
-/** 当前激活的 tab（quality / trend / project） */
-const activeTab = ref('quality')
+/** 当前激活的 tab（workbench / quality / trend / project） */
+const activeTab = ref('workbench')
+
+/** 快捷入口（9 导航核心页） */
+const quickLinks = [
+  { label: '质量体检报告', path: '/quality' },
+  { label: '项目管理', path: '/projects' },
+  { label: '数据资产', path: '/datasets' },
+  { label: '版本时间线', path: '/datasets' },
+  { label: '实验管理', path: '/experiments' },
+  { label: '数据血缘', path: '/lineage' },
+  { label: 'AI智能助手', path: '/ai' },
+  { label: '系统管理', path: '/system' },
+]
+
+// ---------------- 工作台（/stats/workbench） ----------------
+const wb = ref({ anomaly_ranking: [], score_trend: [], recent_runs: [] })
+const wbLoading = ref(false)
+const wbScoreRef = ref(null)
+const wbRankRef = ref(null)
+let wbScoreChart = null
+let wbRankChart = null
 
 // ---------------- 质检看板 ----------------
 const datasets = ref([])
@@ -152,6 +241,16 @@ const formatPct = (v) => {
   return Number.isFinite(num) ? `${num.toFixed(2)}%` : '-'
 }
 
+/** 质量分格式化 */
+const formatScore = (v) => {
+  if (v === null || v === undefined || v === '') return '-'
+  const num = Number(v)
+  return Number.isFinite(num) ? num.toFixed(2) : '-'
+}
+
+/** 时间格式化（兼容 'YYYY-MM-DD HH:MM:SS' 与 ISO 字符串） */
+const formatDateTime = (d) => (d ? new Date(String(d).replace(' ', 'T')).toLocaleString('zh-CN') : '-')
+
 /** 版本状态对应的 el-tag 颜色 */
 const statusTagType = (status) => {
   if (status === 'released') return 'success'
@@ -169,6 +268,102 @@ const fetchDatasets = async () => {
     ElMessage.error('加载数据集列表失败')
   }
 }
+
+// ---------------- 工作台渲染 ----------------
+
+/** 治理总分趋势折线（每版本当前质量分） */
+const renderWbScore = async () => {
+  await nextTick()
+  if (!wbScoreRef.value || wb.value.score_trend.length === 0) return
+  if (wbScoreRef.value.offsetWidth === 0) return
+  if (!wbScoreChart) wbScoreChart = echarts.init(wbScoreRef.value)
+  const rows = wb.value.score_trend
+  wbScoreChart.setOption({
+    tooltip: {
+      trigger: 'axis',
+      valueFormatter: (v) => (v === null || v === undefined ? '-' : `${Number(v).toFixed(2)} 分`),
+    },
+    grid: { left: 56, right: 24, top: 30, bottom: 56 },
+    xAxis: {
+      type: 'category',
+      boundaryGap: false,
+      data: rows.map((r) => `${r.dataset_name}/${r.version_no}`),
+      axisLabel: { interval: 0, rotate: rows.length > 5 ? 25 : 0, fontSize: 11 },
+    },
+    yAxis: { type: 'value', name: '质量分', min: 0, max: 100 },
+    series: [{
+      name: '当前质量分',
+      type: 'line',
+      smooth: true,
+      symbolSize: 8,
+      lineStyle: { color: '#409eff', width: 2 },
+      itemStyle: { color: '#409eff' },
+      areaStyle: { color: 'rgba(64,158,255,0.12)' },
+      data: rows.map((r) => Number(r.current_score ?? 0)),
+    }],
+  }, true)
+  wbScoreChart.resize()
+}
+
+/** 异常率排名柱状（横向柱，按 issue_rate_pct 降序） */
+const renderWbRank = async () => {
+  await nextTick()
+  if (!wbRankRef.value || wb.value.anomaly_ranking.length === 0) return
+  if (wbRankRef.value.offsetWidth === 0) return
+  if (!wbRankChart) wbRankChart = echarts.init(wbRankRef.value)
+  // 横向柱图：反转使榜首显示在最上方
+  const items = wb.value.anomaly_ranking.slice().reverse()
+  wbRankChart.setOption({
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      formatter: (params) => {
+        const p = Array.isArray(params) ? params[0] : params
+        const row = items[p.dataIndex] || {}
+        return `${row.dataset_name}/${row.version_no}<br/>异常率：${Number(row.issue_rate_pct || 0).toFixed(2)}%<br/>open 异常：${row.open_count}`
+      },
+    },
+    grid: { left: 10, right: 40, top: 16, bottom: 24, containLabel: true },
+    xAxis: { type: 'value', name: '%', max: (v) => Math.min(100, Math.ceil(v.max) + 5) },
+    yAxis: {
+      type: 'category',
+      data: items.map((r) => `${r.dataset_name}/${r.version_no}`),
+      axisLabel: { fontSize: 11, width: 120, overflow: 'truncate' },
+    },
+    series: [{
+      name: '异常率',
+      type: 'bar',
+      barMaxWidth: 22,
+      itemStyle: { color: '#f56c6c' },
+      label: { show: true, position: 'right', formatter: (p) => `${Number(p.value).toFixed(1)}%` },
+      data: items.map((r) => Number(r.issue_rate_pct || 0)),
+    }],
+  }, true)
+  wbRankChart.resize()
+}
+
+/** 拉取工作台统计并渲染 */
+const fetchWorkbench = async () => {
+  wbLoading.value = true
+  try {
+    const res = await api.get('/stats/workbench')
+    const data = res.data.data || {}
+    wb.value = {
+      anomaly_ranking: data.anomaly_ranking || [],
+      score_trend: data.score_trend || [],
+      recent_runs: data.recent_runs || [],
+    }
+    await renderWbScore()
+    await renderWbRank()
+  } catch (e) {
+    wb.value = { anomaly_ranking: [], score_trend: [], recent_runs: [] }
+    ElMessage.error(e.apiMessage || '加载工作台统计失败')
+  } finally {
+    wbLoading.value = false
+  }
+}
+
+// ---------------- 质检看板渲染 ----------------
 
 /**
  * 渲染质检堆叠柱状图（高/中/低 open 异常数）。
@@ -363,7 +558,6 @@ const fetchMetricTrend = async () => {
   }
 }
 
-/** 拉取项目概览数据 */
 /** 导出质检看板 CSV（带过滤参数） */
 const exportDashboard = async () => {
   try {
@@ -401,6 +595,8 @@ const fetchProjectOverview = async () => {
 
 /** 窗口尺寸变化时同步图表尺寸 */
 const handleResize = () => {
+  if (wbScoreChart) wbScoreChart.resize()
+  if (wbRankChart) wbRankChart.resize()
   if (qualityChart) qualityChart.resize()
   if (trendChart) trendChart.resize()
 }
@@ -408,7 +604,12 @@ const handleResize = () => {
 // 切换 tab 后让隐藏期间未初始化的图表完成渲染
 watch(activeTab, async (name) => {
   await nextTick()
-  if (name === 'quality') {
+  if (name === 'workbench') {
+    if (wbScoreChart) wbScoreChart.resize()
+    else await renderWbScore()
+    if (wbRankChart) wbRankChart.resize()
+    else await renderWbRank()
+  } else if (name === 'quality') {
     if (qualityChart) qualityChart.resize()
     else await renderQualityChart()
   } else if (name === 'trend') {
@@ -420,6 +621,7 @@ watch(activeTab, async (name) => {
 onMounted(async () => {
   window.addEventListener('resize', handleResize)
   await fetchDatasets()
+  await fetchWorkbench()
   await fetchQuality()
   await fetchProjectOverview()
   await loadMetricNames()
@@ -428,14 +630,10 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', handleResize)
-  if (qualityChart) {
-    qualityChart.dispose()
-    qualityChart = null
-  }
-  if (trendChart) {
-    trendChart.dispose()
-    trendChart = null
-  }
+  if (wbScoreChart) { wbScoreChart.dispose(); wbScoreChart = null }
+  if (wbRankChart) { wbRankChart.dispose(); wbRankChart = null }
+  if (qualityChart) { qualityChart.dispose(); qualityChart = null }
+  if (trendChart) { trendChart.dispose(); trendChart = null }
 })
 </script>
 
@@ -457,4 +655,23 @@ onBeforeUnmount(() => {
 .dash-table {
   margin-top: 8px;
 }
+.dash-chart-card {
+  background: #fff;
+  border: 1px solid #ebeef5;
+  border-radius: 6px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+}
+.dash-chart-card h3 { margin: 0 0 8px; font-size: 15px; color: #303133; }
+.dash-chart-wrap-inner { min-height: 300px; }
+.dash-chart-wrap-inner .dash-chart { height: 300px; }
+.wb-quick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.wb-quick-label { color: #909399; font-size: 13px; margin-right: 4px; }
+.wb-quick-spacer { flex: 1; }
 </style>
