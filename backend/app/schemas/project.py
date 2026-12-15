@@ -34,3 +34,10 @@ class MemberOut(BaseModel):
     joined_at: datetime.datetime
     class Config:
         from_attributes = True
+
+
+class PermissionMatrixOut(BaseModel):
+    """权限矩阵：roles × actions 的允许/拒绝矩阵。"""
+    roles: list[str]
+    actions: list[str]
+    matrix: dict[str, dict[str, bool]]

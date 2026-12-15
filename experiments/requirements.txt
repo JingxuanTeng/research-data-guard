@@ -1,0 +1,10 @@
+# 研数盾 四组量化实验 依赖
+# 安装：pip install -r experiments/requirements.txt
+#
+# 实验四（ML 效果）：随机森林/决策树 + 指标计算
+scikit-learn>=1.4
+# 实验二/四：构造数据、混淆矩阵、结果表
+pandas>=2.0
+numpy>=1.26
+# 实验二/三：直连 MySQL 跑质检与并发场景（复用后端同款驱动）
+pymysql>=1.1

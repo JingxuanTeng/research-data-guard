@@ -1,6 +1,6 @@
 # 研数盾一键启动：MySQL（含初始化脚本） + FastAPI + Nginx（Vue 静态站点）
 # 用法：docker compose up -d --build   → 前端 http://localhost:8080 ，接口文档 http://localhost:8000/docs
-# 注意：backend/sql 下的脚本会被 MySQL 首次启动时按文件名顺序执行（01→10）
+# 注意：backend/sql 下的脚本会被 MySQL 首次启动时按文件名顺序执行（01→14）
 
 services:
   mysql:

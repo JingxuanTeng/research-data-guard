@@ -35,3 +35,26 @@ class PrecheckResult(BaseModel):
     total_rows: int
     issues: list[QualityIssueOut] = []
     error_msg: str | None = None
+
+
+class QualityCheckRunOut(BaseModel):
+    """质检运行记录（体检报告历史）。"""
+    run_id: int
+    version_id: int
+    dataset_id: int
+    score: float | None
+    sample_total: int
+    distinct_issue_samples: int
+    issue_count: int
+    rule_breakdown: dict | None
+    triggered_by: str
+    run_at: datetime.datetime
+    class Config:
+        from_attributes = True
+
+
+class QualityCheckResult(BaseModel):
+    """质检执行结果：得分 + 运行记录 ID + 明细。"""
+    score: float | None
+    run_id: int | None
+    issues: list[QualityIssueOut] = []

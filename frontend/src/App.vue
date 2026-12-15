@@ -25,38 +25,42 @@
       </el-header>
       <el-container>
         <el-aside width="220px" class="app-aside" v-if="userStore.userInfo">
-          <el-menu :default-active="$route.path" router>
+          <el-menu :default-active="activeMenu" router>
+            <el-menu-item index="/dashboard">
+              <el-icon><Odometer /></el-icon>
+              <span>工作台</span>
+            </el-menu-item>
             <el-menu-item index="/projects">
               <el-icon><Folder /></el-icon>
-              <span>项目总览</span>
+              <span>项目管理</span>
             </el-menu-item>
             <el-menu-item index="/datasets">
               <el-icon><Files /></el-icon>
-              <span>数据集</span>
+              <span>数据资产</span>
+            </el-menu-item>
+            <el-menu-item index="/quality">
+              <el-icon><TrendCharts /></el-icon>
+              <span>质量治理</span>
+            </el-menu-item>
+            <el-menu-item index="/versions">
+              <el-icon><Tickets /></el-icon>
+              <span>版本管理</span>
             </el-menu-item>
             <el-menu-item index="/experiments">
               <el-icon><DataAnalysis /></el-icon>
               <span>实验管理</span>
             </el-menu-item>
-            <el-menu-item index="/experiments/compare">
-              <el-icon><TrendCharts /></el-icon>
-              <span>实验对比</span>
-            </el-menu-item>
             <el-menu-item index="/lineage">
               <el-icon><Share /></el-icon>
-              <span>血缘追踪</span>
-            </el-menu-item>
-            <el-menu-item index="/dashboard">
-              <el-icon><Odometer /></el-icon>
-              <span>数据看板</span>
-            </el-menu-item>
-            <el-menu-item index="/audit">
-              <el-icon><Document /></el-icon>
-              <span>审计日志</span>
+              <span>数据血缘</span>
             </el-menu-item>
             <el-menu-item index="/ai">
               <el-icon><ChatDotRound /></el-icon>
-              <span>AI 智能分析</span>
+              <span>AI智能助手</span>
+            </el-menu-item>
+            <el-menu-item index="/system">
+              <el-icon><Setting /></el-icon>
+              <span>系统管理</span>
             </el-menu-item>
           </el-menu>
         </el-aside>
@@ -70,11 +74,32 @@
 
 <script setup>
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
+import { computed } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from './stores/user'
-import { useRouter } from 'vue-router'
 
 const userStore = useUserStore()
 const router = useRouter()
+const route = useRoute()
+
+/**
+ * 侧边栏高亮项：把子路由（项目详情/权限矩阵、数据集导入/版本/批次、
+ * 版本异常明细/发布页、实验对比、审计日志）归并到所属主导航。
+ * 9 项主导航的 index 均对应 router 中的真实路由（/versions 为版本管理总览页）。
+ */
+const activeMenu = computed(() => {
+  const p = route.path
+  if (p.startsWith('/projects')) return '/projects'
+  if (p.startsWith('/datasets')) return '/datasets'
+  if (p.startsWith('/quality')) return '/quality'
+  if (p.startsWith('/versions')) return '/versions'
+  if (p.startsWith('/experiments')) return '/experiments'
+  if (p.startsWith('/lineage')) return '/lineage'
+  if (p.startsWith('/ai')) return '/ai'
+  if (p.startsWith('/system') || p.startsWith('/audit')) return '/system'
+  if (p.startsWith('/dashboard')) return '/dashboard'
+  return p
+})
 
 const handleCommand = (cmd) => {
   if (cmd === 'logout') {

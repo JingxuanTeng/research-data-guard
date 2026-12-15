@@ -13,6 +13,20 @@ from app.models.dataset_version import DatasetVersion
 
 ROLE_RANK = {"viewer": 1, "reviewer": 2, "editor": 3, "owner": 4}
 
+# 项目内动作 → 所需最低角色（系统 admin 全放行，不参与矩阵）。
+# 与各 Router 中 require_* 的 min_role 严格一致，作为前端权限矩阵页的单一数据来源。
+PERMISSION_MATRIX: dict[str, str] = {
+    "浏览": "viewer",
+    "上传": "editor",
+    "建版本": "editor",
+    "质检": "editor",
+    "修复": "editor",
+    "发布": "reviewer",
+    "豁免": "reviewer",
+    "归档": "owner",
+    "成员管理": "owner",
+}
+
 
 def _require(project_id: int | None, user: SysUser, db: Session, min_role: str) -> None:
     if user.role == "admin":

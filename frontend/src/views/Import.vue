@@ -2,7 +2,10 @@
   <div>
     <div class="page-card">
       <h2>数据导入</h2>
-      <p style="color:#999;margin-bottom:16px">支持CSV格式，表头必须包含：sample_no, image_path, label, bbox_json</p>
+      <p style="color:#999;margin-bottom:16px">
+        支持 CSV 格式，必需表头：sample_no, image_path, label, bbox_json；
+        可选数值列 numeric_value（供 range 规则做数值区间检测，列缺失不影响导入）。
+      </p>
       <el-upload
         drag
         :auto-upload="true"
@@ -14,9 +17,13 @@
         <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
         <div class="el-upload__text">拖拽CSV文件到此处或 <em>点击上传</em></div>
         <template #tip>
-          <div class="el-upload__tip">请上传 UTF-8 编码的 CSV 文件，每条数据的列数须与表头一致。</div>
+          <div class="el-upload__tip">请上传 UTF-8 编码的 CSV 文件，每条数据的列数须与表头一致；错误表头返回422不入库，同一文件（校验和相同）重复上传返回409并指向原批次</div>
         </template>
       </el-upload>
+      <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+        <el-button size="small" @click="$router.push(`/datasets/${route.params.id}/batches`)">批次追踪</el-button>
+        <el-button size="small" @click="$router.push(`/datasets/${route.params.id}/versions`)">版本时间线</el-button>
+      </div>
       <div v-if="uploading" style="margin-top:12px;color:#999">正在上传并预检…</div>
       <el-alert v-if="uploadError" :title="uploadError" type="error" show-icon :closable="false" style="margin-top:12px" />
     </div>
@@ -30,6 +37,20 @@
           {{ precheckResult.valid ? '全部通过' : '存在异常' }}
         </el-tag></el-col>
       </el-row>
+
+      <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:center">
+        <el-button
+          size="small"
+          type="primary"
+          plain
+          :disabled="!batchId"
+          :loading="downloading"
+          @click="downloadIssues"
+        >下载异常CSV</el-button>
+        <el-button size="small" @click="$router.push(`/datasets/${route.params.id}/batches`)">批次追踪</el-button>
+        <span v-if="batchId" style="color:#909399;font-size:13px">当前批次 batch_id = {{ batchId }}</span>
+        <span v-else style="color:#909399;font-size:13px">上传成功后可按批次下载异常清单</span>
+      </div>
 
       <el-table v-if="precheckResult.issues.length > 0" :data="precheckResult.issues" stripe>
         <el-table-column prop="sample_no" label="样本编号" width="120" />
@@ -80,6 +101,31 @@ const creating = ref(false)
 const batchId = ref(null)
 const versionNo = ref('')
 const createError = ref('')
+const downloading = ref(false)
+
+/** 下载当前批次的预检异常 CSV（后端按 rows_json 重算并带 UTF-8 BOM） */
+const downloadIssues = async () => {
+  if (!batchId.value) return
+  downloading.value = true
+  try {
+    const res = await api.get(`/imports/${route.params.id}/batches/${batchId.value}/issues-export`, {
+      responseType: 'blob',
+    })
+    const url = URL.createObjectURL(new Blob([res.data], { type: 'text/csv;charset=utf-8' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `batch-${batchId.value}-issues.csv`
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+    ElMessage.success('异常清单已下载')
+  } catch (e) {
+    ElMessage.error(e.apiMessage || '下载异常CSV失败')
+  } finally {
+    downloading.value = false
+  }
+}
 
 const suggestVersionNo = async () => {
   try {

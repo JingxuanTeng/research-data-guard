@@ -60,5 +60,18 @@ class QualityRuleOut(BaseModel):
     field_name: str
     params: str | None
     severity: str
+    enabled: int = 1
+    threshold: str | None = None
     class Config:
         from_attributes = True
+
+
+class QualityRuleUpdate(BaseModel):
+    """规则更新：全部字段可选，用于启用/停用/调阈值/改参数。"""
+    rule_name: str | None = None
+    rule_type: str | None = None
+    field_name: str | None = None
+    params: str | None = None
+    severity: str | None = None
+    enabled: int | None = None
+    threshold: str | None = None

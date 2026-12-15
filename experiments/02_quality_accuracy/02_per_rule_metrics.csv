@@ -1,0 +1,9 @@
+﻿rule_type,TP,FP,FN,TN,recall,fpr,accuracy,note
+class_imbalance,20,0,0,980,1.0,0.0,1.0,
+enum,60,0,0,940,1.0,0.0,1.0,
+format,30,0,0,970,1.0,0.0,1.0,
+json_format,30,0,0,970,1.0,0.0,1.0,
+range,30,0,0,970,1.0,0.0,1.0,
+referential_integrity,60,0,0,940,1.0,0.0,1.0,
+required,30,0,0,970,1.0,0.0,1.0,
+unique,0,0,0,1000,,0.0,1.0,N/A：受 uk_sample_no 唯一约束前置拦截，无法构造正样本

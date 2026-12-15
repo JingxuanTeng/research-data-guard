@@ -29,6 +29,12 @@
                 <el-button size="small" link type="primary" @click="exportVersion(v)">导出CSV</el-button>
                 <el-button v-if="v.status === 'draft'" size="small" type="success" @click="$router.push(`/versions/${v.version_id}/publish`)">发布</el-button>
                 <el-button
+                  size="small"
+                  type="warning"
+                  plain
+                  @click="openRestore(v)"
+                >恢复为历史版本</el-button>
+                <el-button
                   v-if="v.status !== 'archived'"
                   size="small"
                   type="warning"
@@ -105,18 +111,45 @@
           <el-button @click="compareVisible = false">关闭</el-button>
         </template>
       </el-dialog>
+
+      <!-- 历史版本恢复弹窗（sp_restore_version：克隆样本为新的 draft） -->
+      <el-dialog v-model="restoreVisible" title="恢复为历史版本" width="520px">
+        <el-alert
+          type="info"
+          :closable="false"
+          show-icon
+          style="margin-bottom:12px"
+          :title="`将基于版本 ${restoreSource?.version_no || ''}（${restoreSource?.status || ''}）克隆全部样本生成一个新的 draft 版本，parent 指向源版本（走数据库过程 sp_restore_version）。`"
+        />
+        <el-form label-width="100px">
+          <el-form-item label="新版本号">
+            <el-input v-model="restoreVersionNo" placeholder="如 V1.2（格式 V主.次）" style="width:220px" />
+          </el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="restoreVisible = false">取消</el-button>
+          <el-button type="primary" :loading="restoring" @click="confirmRestore">确认恢复</el-button>
+        </template>
+      </el-dialog>
     </div>
   </div>
 </template>
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import api from '../api'
 import { ElMessage, ElMessageBox } from '../plugins/services'
 
 const route = useRoute()
+const router = useRouter()
 const versions = ref([])
+
+// 版本恢复弹窗状态
+const restoreVisible = ref(false)
+const restoring = ref(false)
+const restoreSource = ref(null)
+const restoreVersionNo = ref('')
 
 // 版本对比弹窗状态
 const compareVisible = ref(false)
@@ -260,6 +293,54 @@ const archiveVersion = async (v) => {
     await fetchVersions()
   } catch (e) {
     ElMessage.error(e.response?.data?.detail || '归档失败（需要 owner 权限）')
+  }
+}
+
+/** 根据现有版本号推导下一个可用版本号（取最大 major.minor 的 minor+1） */
+const suggestNextVersionNo = () => {
+  let best = null
+  versions.value.forEach((v) => {
+    const m = /^V(\d+)\.(\d+)$/.exec(v.version_no || '')
+    if (!m) return
+    const major = Number(m[1])
+    const minor = Number(m[2])
+    if (!best || major > best.major || (major === best.major && minor > best.minor)) {
+      best = { major, minor }
+    }
+  })
+  return best ? `V${best.major}.${best.minor + 1}` : 'V1.0'
+}
+
+/** 打开「恢复为历史版本」弹窗 */
+const openRestore = (v) => {
+  restoreSource.value = v
+  restoreVersionNo.value = suggestNextVersionNo()
+  restoreVisible.value = true
+}
+
+/** 确认恢复：POST /versions/{id}/restore → 刷新列表并跳转新 draft 的质检看板 */
+const confirmRestore = async () => {
+  if (!restoreSource.value) return
+  if (!/^V\d+\.\d+$/.test(restoreVersionNo.value)) {
+    ElMessage.warning('版本号格式应为 V1.2 这样的形式（V主.次）')
+    return
+  }
+  restoring.value = true
+  try {
+    const res = await api.post(`/versions/${restoreSource.value.version_id}/restore`, {
+      new_version_no: restoreVersionNo.value,
+    })
+    const data = res.data.data || {}
+    ElMessage.success(`已恢复为 draft 版本 ${data.version_no || restoreVersionNo.value}（样本 ${data.sample_count ?? '-'} 条）`)
+    restoreVisible.value = false
+    await fetchVersions()
+    if (data.version_id) {
+      router.push(`/versions/${data.version_id}/issues`)
+    }
+  } catch (e) {
+    ElMessage.error(e.apiMessage || '恢复版本失败')
+  } finally {
+    restoring.value = false
   }
 }
 

@@ -13,6 +13,7 @@ class ImportBatch(Base):
     status: Mapped[str] = mapped_column(Enum("pending", "parsing", "checked", "failed", "imported"), default="pending")
     file_count: Mapped[int] = mapped_column(Integer, default=0)
     record_count: Mapped[int] = mapped_column(Integer, default=0)
+    issue_count: Mapped[int] = mapped_column(Integer, default=0)
     error_msg: Mapped[str | None] = mapped_column(String(500))
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime, server_default=func.now())
 

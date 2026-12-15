@@ -1,8 +1,15 @@
 <template>
   <div>
     <div class="page-card">
-      <h2>{{ project.name || '项目详情' }}</h2>
-      <p style="color:#999;margin:8px 0">{{ project.description }}</p>
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+        <div>
+          <h2>{{ project.name || '项目详情' }}</h2>
+          <p style="color:#999;margin:8px 0">{{ project.description }}</p>
+        </div>
+        <el-button type="primary" plain @click="$router.push(`/projects/${route.params.id}/permissions`)">
+          查看权限矩阵
+        </el-button>
+      </div>
     </div>
     <el-row :gutter="16">
       <el-col :span="6">
