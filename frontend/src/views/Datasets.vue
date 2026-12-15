@@ -87,7 +87,7 @@
             </el-table-column>
           </el-table>
           <el-alert type="info" :closable="false" show-icon style="margin-top:12px"
-            title="规则由数据库存储过程 sp_run_quality_check 集合式执行；format 检查 image_path 的图片后缀，range 暂未启用。" />
+            title="数据库质量检查支持按图片后缀检查 image_path，range 暂未启用。CSV 预检还支持按参数 JSON 的 keys 检查 bbox_json 必需字段。" />
         </el-tab-pane>
       </el-tabs>
     </el-dialog>

@@ -1,7 +1,8 @@
 """导入与质检接口"""
 import csv
-import io
 import hashlib
+import io
+import json
 import re
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
@@ -17,11 +18,39 @@ from app.models.dataset_version import DatasetVersion
 from app.models.import_batch import ImportBatch, ImportFile
 from app.schemas.quality import ImportBatchOut, QualityIssueOut, PrecheckResult
 from app.schemas.common import success
-import json
 
 router = APIRouter(prefix="/imports", tags=["导入与质检"])
 
 EXPECTED_HEADERS = ["sample_no", "image_path", "label", "bbox_json"]
+IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp")
+
+
+def _bbox_keys(rule: QualityRule) -> list[str]:
+    try:
+        params = json.loads(rule.params or "{}")
+    except (ValueError, RecursionError):
+        return []
+    keys = params.get("keys") if isinstance(params, dict) else None
+    if isinstance(keys, list) and all(isinstance(key, str) for key in keys):
+        return keys
+    return []
+
+
+def _reject_json_constant(value: str):
+    raise ValueError(f"无效的 JSON 常量: {value}")
+
+
+def _bbox_format_issue(value: str, required_keys: list[str]) -> str | None:
+    try:
+        bbox = json.loads(value, parse_constant=_reject_json_constant)
+    except (ValueError, RecursionError):
+        return "bbox_json 不是合法的 JSON"
+    if not isinstance(bbox, dict):
+        return "bbox_json 必须是 JSON 对象"
+    missing_keys = [key for key in required_keys if key not in bbox]
+    if missing_keys:
+        return f"bbox_json 缺少字段：{', '.join(missing_keys)}"
+    return None
 
 
 def _signal_message(exc: Exception, fallback: str) -> str:
@@ -42,16 +71,27 @@ async def upload_csv(
     user: SysUser = Depends(get_current_user),
 ):
     content = await file.read()
-    text = content.decode("utf-8-sig")
-    reader = csv.DictReader(io.StringIO(text))
+    try:
+        csv_text = content.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(status_code=422, detail="CSV 文件须使用 UTF-8 编码") from exc
 
-    # 结构级校验：表头必须匹配
-    headers = reader.fieldnames or []
-    if set(EXPECTED_HEADERS) - set(headers):
-        raise HTTPException(
-            status_code=422,
-            detail=f"表头不匹配，期望: {EXPECTED_HEADERS}，实际: {headers}",
-        )
+    reader = csv.DictReader(io.StringIO(csv_text, newline=""), strict=True)
+    try:
+        headers = reader.fieldnames or []
+        if set(EXPECTED_HEADERS) - set(headers):
+            raise HTTPException(
+                status_code=422,
+                detail=f"表头不匹配，期望: {EXPECTED_HEADERS}，实际: {headers}",
+            )
+
+        rows = []
+        for row_no, row in enumerate(reader, start=1):
+            if None in row or None in row.values():
+                raise HTTPException(status_code=422, detail=f"第 {row_no} 条数据的列数与表头不一致")
+            rows.append(row)
+    except csv.Error as exc:
+        raise HTTPException(status_code=422, detail="CSV 格式错误，请检查引号和分隔符") from exc
 
     dataset = db.query(Dataset).filter(Dataset.dataset_id == dataset_id).first()
     if not dataset:
@@ -66,7 +106,6 @@ async def upload_csv(
         if s.field_name == "label" and s.allowed_values:
             allowed_labels = set(s.allowed_values.split(","))
 
-    rows = list(reader)
     checksum = hashlib.sha256(content).hexdigest()
 
     # 幂等保护：同一文件（校验和相同）重复上传直接返回业务错误，避免命中 uk_file_checksum 唯一约束导致 500
@@ -89,16 +128,21 @@ async def upload_csv(
         batch_id=batch.batch_id, filename=file.filename,
         checksum=checksum, row_count=len(rows), is_valid=1,
         # 原始文本与解析后的行一并入库，后续建版本由存储过程在数据库侧展开
-        content=text, rows_json=json.dumps(rows, ensure_ascii=False),
+        content=csv_text, rows_json=json.dumps(rows, ensure_ascii=False),
     )
     db.add(import_file)
 
     # 行级质检
     issues = []
     seen_sample_nos = set()
+    path_required = next((r for r in rules if r.rule_type == "required" and r.field_name == "image_path"), None)
+    path_format = next((r for r in rules if r.rule_type == "format" and r.field_name == "image_path"), None)
+    bbox_format = next((r for r in rules if r.rule_type == "format" and r.field_name == "bbox_json"), None)
+    required_bbox_keys = _bbox_keys(bbox_format) if bbox_format else []
     for i, row in enumerate(rows):
         sample_no = row.get("sample_no", "").strip()
         label = row.get("label", "").strip()
+        image_path = row.get("image_path", "").strip()
         bbox_str = row.get("bbox_json", "").strip()
 
         # required: sample_no
@@ -138,6 +182,25 @@ async def upload_csv(
                     version_id=None, rule_id=rule.rule_id, sample_no=sample_no,
                     severity=rule.severity, status="open",
                     detail=f"第{i+1}行: label={label}不在合法值列表中"))
+
+        if not image_path and path_required:
+            issues.append(QualityIssue(
+                version_id=None, rule_id=path_required.rule_id, sample_no=sample_no,
+                severity=path_required.severity, status="open",
+                detail=f"第{i+1}行: image_path必填但为空"))
+        elif image_path and path_format and not image_path.lower().endswith(IMAGE_SUFFIXES):
+            issues.append(QualityIssue(
+                version_id=None, rule_id=path_format.rule_id, sample_no=sample_no,
+                severity=path_format.severity, status="open",
+                detail=f"第{i+1}行: image_path 的文件后缀不是支持的图片格式"))
+
+        if bbox_str and bbox_format:
+            detail = _bbox_format_issue(bbox_str, required_bbox_keys)
+            if detail:
+                issues.append(QualityIssue(
+                    version_id=None, rule_id=bbox_format.rule_id, sample_no=sample_no,
+                    severity=bbox_format.severity, status="open",
+                    detail=f"第{i+1}行: {detail}"))
 
     db.commit()
 
