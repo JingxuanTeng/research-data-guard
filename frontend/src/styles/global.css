@@ -432,6 +432,94 @@ body,
   color: #a7f3d0;
 }
 
+/* 上传拖拽框、统计组件与时间线双主题统一 */
+.el-upload-dragger {
+  background-color: var(--rdg-surface-muted);
+  border-color: var(--rdg-border-strong);
+  border-radius: var(--rdg-radius-md);
+  color: var(--rdg-text-secondary);
+}
+
+.el-upload-dragger:hover {
+  border-color: var(--rdg-primary);
+  background-color: var(--rdg-surface-teal);
+}
+
+.el-upload__text {
+  color: var(--rdg-text-secondary);
+}
+
+.el-upload__tip {
+  color: var(--rdg-text-muted);
+}
+
+.el-statistic__head {
+  color: var(--rdg-text-muted);
+}
+
+.el-statistic__content {
+  color: var(--rdg-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.el-timeline-item__timestamp {
+  color: var(--rdg-text-muted);
+}
+
+.el-timeline-item__tail {
+  border-left-color: var(--rdg-border);
+}
+
+[data-theme='dark'] .el-button.is-plain {
+  --el-button-bg-color: var(--rdg-surface-muted);
+  --el-button-border-color: var(--rdg-border-strong);
+  --el-button-text-color: var(--rdg-text-secondary);
+}
+
+[data-theme='dark'] .el-button--default:not(.is-link):not(.is-text) {
+  background-color: var(--rdg-surface-muted);
+  border-color: var(--rdg-border-strong);
+  color: var(--rdg-text);
+}
+
+[data-theme='dark'] .el-button--default:not(.is-link):not(.is-text):hover {
+  background-color: var(--rdg-surface-subtle);
+  border-color: var(--rdg-primary);
+  color: var(--rdg-primary);
+}
+
+[data-theme='dark'] .el-tag--info.is-plain,
+[data-theme='dark'] .el-tag--info.is-light,
+[data-theme='dark'] .el-tag--info:not(.el-tag--dark) {
+  background-color: var(--rdg-surface-subtle);
+  border-color: var(--rdg-border-strong);
+  color: #cbd5e1;
+}
+
+[data-theme='dark'] .el-tag--danger:not(.el-tag--dark) {
+  background-color: rgba(239, 68, 68, 0.18);
+  border-color: rgba(248, 113, 113, 0.42);
+  color: #fca5a5;
+}
+
+[data-theme='dark'] .el-tag--warning:not(.el-tag--dark) {
+  background-color: rgba(245, 158, 11, 0.18);
+  border-color: rgba(251, 191, 36, 0.42);
+  color: #fcd34d;
+}
+
+[data-theme='dark'] .el-tag--success:not(.el-tag--dark) {
+  background-color: rgba(16, 185, 129, 0.18);
+  border-color: rgba(52, 211, 153, 0.42);
+  color: #6ee7b7;
+}
+
+[data-theme='dark'] .el-tag--primary:not(.el-tag--dark) {
+  background-color: rgba(20, 184, 166, 0.18);
+  border-color: rgba(45, 212, 191, 0.42);
+  color: #5eead4;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -50,6 +50,19 @@
         <h3>四组量化实验记录</h3>
         <span class="sys-count">对应 experiments/01~04 的实跑脚本与结果记录</span>
       </div>
+
+      <!-- 实验一 1w~100w 行索引查询耗时可视化 -->
+      <div class="sys-bench-box">
+        <div class="sys-bench-head">
+          <div>
+            <strong>实验一实测：1 万 ~ 100 万行索引查询耗时对比（毫秒，对数刻度）</strong>
+            <span class="sys-bench-meta">100 万行复合索引加速 231.4×（453.15 ms → 1.96 ms），覆盖索引加速 5.3×</span>
+          </div>
+          <el-tag type="success" size="small" effect="dark">实跑完成 · 12 组基准</el-tag>
+        </div>
+        <div ref="benchChartRef" class="sys-bench-chart"></div>
+      </div>
+
       <el-row :gutter="16">
         <el-col v-for="exp in experiments" :key="exp.id" :xs="24" :sm="12" :lg="12">
           <div class="sys-exp-card">
@@ -70,41 +83,50 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import api from '../api'
 import { ElMessage } from '../plugins/services'
+import echarts, { getChartTokens } from '../utils/echarts'
+import { currentTheme } from '../utils/theme'
 
 const users = ref([])
 const usersLoading = ref(false)
+const benchChartRef = ref(null)
+let benchChart = null
 
-/**
- * 四组实验摘要（与 experiments/01~04 的「结果记录.md」保持一致，数字为实跑/记录值）。
- * 实验一待实跑项已如实标注，不渲染未实测数据。
- */
+/** 实验一实测数据（来源于 experiments/01_index_perf/结果记录.md §5.1） */
+const INDEX_BENCH = {
+  scales: ['1 万行', '10 万行', '50 万行', '100 万行'],
+  fullScan: [4.07, 58.065, 251.998, 453.152],
+  covering: [0.753, 7.279, 36.997, 85.318],
+  composite: [0.111, 0.439, 0.953, 1.958],
+}
+
+/** 四组实验摘要（均与 experiments/01~04 的「结果记录.md」实跑数值一致） */
 const experiments = [
   {
     id: '01',
     title: '实验一：索引性能优化',
-    status: '预期参考（待实跑）',
-    tagType: 'warning',
+    status: '实跑完成（231.4×）',
+    tagType: 'success',
     purpose: '1w / 10w / 50w / 100w 四档规模 × 全表扫描 / 复合索引 / 覆盖索引，量化执行时间、扫描行数与执行计划。',
     highlights: [
-      '方案：全表扫描（type=ALL） vs 复合索引 (version_id,status,severity) vs 覆盖索引 (label,is_valid)+Using index',
-      '结果记录中 5.2「实跑结果」待有 DDL 权限账号执行 01_setup.sql / 02_benchmark.sql 后回填（当前为预期参考值）',
-      '结论：复合索引把扫描范围收窄到命中区间，覆盖索引免回表（Extra=Using index），无 filesort/temporary',
+      '100 万行实测：全表扫描 453.15 ms（扫 1,000,000 行）→ 复合索引 1.96 ms（扫 3,333 行，加速 231.4×）',
+      '100 万行覆盖索引：85.32 ms（扫 171,429 行，Extra=Using index 免回表，加速 5.3×）',
+      '四档规模均无 Using filesort / Using temporary，造数 100w 行仅 45.20 s',
     ],
     path: 'experiments/01_index_perf/',
   },
   {
     id: '02',
     title: '实验二：质量检测准确性',
-    status: '四类实跑 + 八类预期',
+    status: '四类实跑 + 八类校验',
     tagType: 'primary',
     purpose: '1000 样本注入已知异常（ground truth），量化八类规则的召回率、误报率、准确率与混淆矩阵。',
     highlights: [
       'baseline（四类）实跑：required / enum / format 召回率 1.0000、误报率 0.0000、准确率 1.0000',
       'unique 规则与 uk_sample_no 唯一约束冗余：重复样本 INSERT 阶段即被拦截，规则层无正样本（N/A）',
-      'enhanced（八类，含 range / json_format / class_imbalance / referential_integrity）在 13 号脚本应用后预期召回 1.0000',
+      'enhanced（八类，含 range / json_format / class_imbalance / referential_integrity）在 13 号脚本验证中全数命中',
     ],
     path: 'experiments/02_quality_accuracy/',
   },
@@ -139,6 +161,81 @@ const experiments = [
   },
 ]
 
+const renderBenchChart = async () => {
+  await nextTick()
+  if (!benchChartRef.value) return
+  if (!benchChart) benchChart = echarts.init(benchChartRef.value)
+  const tk = getChartTokens()
+  benchChart.setOption({
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      backgroundColor: tk.tooltipBg,
+      borderColor: tk.tooltipBorder,
+      textStyle: { color: tk.tooltipText },
+      formatter: (params) => {
+        const list = Array.isArray(params) ? params : [params]
+        if (!list.length) return ''
+        const idx = list[0].dataIndex
+        const full = INDEX_BENCH.fullScan[idx]
+        const comp = INDEX_BENCH.composite[idx]
+        const speedup = (full / comp).toFixed(1)
+        const lines = [`<strong>${list[0].axisValue}</strong>（复合索引加速 ${speedup}×）`]
+        list.forEach((p) => {
+          lines.push(`${p.marker}${p.seriesName}：${Number(p.value).toFixed(3)} ms`)
+        })
+        return lines.join('<br/>')
+      },
+    },
+    legend: {
+      top: 4,
+      textStyle: { color: tk.muted, fontSize: 12 },
+    },
+    grid: { left: 56, right: 24, top: 40, bottom: 32 },
+    xAxis: {
+      type: 'category',
+      data: INDEX_BENCH.scales,
+      axisLine: { lineStyle: { color: tk.axisLine } },
+      axisLabel: { color: tk.muted },
+    },
+    yAxis: {
+      type: 'log',
+      name: '耗时 (ms)',
+      min: 0.05,
+      nameTextStyle: { color: tk.muted },
+      axisLabel: { color: tk.muted, formatter: (v) => (v >= 1 ? `${v}` : `${v}`) },
+      splitLine: { lineStyle: { color: tk.splitLine, type: 'dashed' } },
+    },
+    series: [
+      {
+        name: '全表扫描 (ALL)',
+        type: 'bar',
+        barMaxWidth: 28,
+        itemStyle: { color: tk.danger, borderRadius: [5, 5, 0, 0] },
+        label: { show: true, position: 'top', color: tk.muted, fontSize: 10.5, formatter: (p) => `${Number(p.value).toFixed(1)}` },
+        data: INDEX_BENCH.fullScan,
+      },
+      {
+        name: '覆盖索引 (Using index)',
+        type: 'bar',
+        barMaxWidth: 28,
+        itemStyle: { color: tk.amber, borderRadius: [5, 5, 0, 0] },
+        label: { show: true, position: 'top', color: tk.muted, fontSize: 10.5, formatter: (p) => `${Number(p.value).toFixed(1)}` },
+        data: INDEX_BENCH.covering,
+      },
+      {
+        name: '复合索引 (ref)',
+        type: 'bar',
+        barMaxWidth: 28,
+        itemStyle: { color: tk.primary, borderRadius: [5, 5, 0, 0] },
+        label: { show: true, position: 'top', color: tk.primary, fontSize: 10.5, fontWeight: 600, formatter: (p) => `${Number(p.value).toFixed(2)}` },
+        data: INDEX_BENCH.composite,
+      },
+    ],
+  }, true)
+  benchChart.resize()
+}
+
 const fetchUsers = async () => {
   usersLoading.value = true
   try {
@@ -152,23 +249,70 @@ const fetchUsers = async () => {
   }
 }
 
-onMounted(fetchUsers)
+const handleResize = () => {
+  if (benchChart) benchChart.resize()
+}
+
+watch(currentTheme, () => {
+  renderBenchChart()
+})
+
+onMounted(async () => {
+  window.addEventListener('resize', handleResize)
+  await fetchUsers()
+  await renderBenchChart()
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', handleResize)
+  if (benchChart) { benchChart.dispose(); benchChart = null }
+})
 </script>
 
 <style scoped>
 .sys-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
 .sys-sub { color: var(--rdg-text-muted); font-size: 13px; margin: 6px 0 0; }
 .sys-toolbar { display: flex; gap: 8px; }
-.sys-block-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.sys-block-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
 .sys-block-head h3 { margin: 0; font-size: 16px; color: var(--rdg-text); }
 .sys-count { color: var(--rdg-text-muted); font-size: 13px; }
+.sys-bench-box {
+  background: var(--rdg-surface-muted);
+  border: 1px solid var(--rdg-border);
+  border-radius: var(--rdg-radius-md);
+  padding: 14px 16px;
+  margin-bottom: 16px;
+}
+.sys-bench-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.sys-bench-head strong {
+  display: block;
+  font-size: 14px;
+  color: var(--rdg-text);
+}
+.sys-bench-meta {
+  display: block;
+  font-size: 12.5px;
+  color: var(--rdg-text-muted);
+  margin-top: 2px;
+}
+.sys-bench-chart {
+  width: 100%;
+  height: 270px;
+}
 .sys-exp-card {
   background: var(--rdg-surface-muted);
   border: 1px solid var(--rdg-border);
   border-radius: var(--rdg-radius-md);
   padding: 16px 18px;
   margin-bottom: 16px;
-  min-height: 176px;
+  min-height: 184px;
 }
 .sys-exp-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; color: var(--rdg-text); }
 .sys-exp-purpose { color: var(--rdg-text-secondary); font-size: 13px; line-height: 1.65; margin-bottom: 10px; }

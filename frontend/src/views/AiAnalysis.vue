@@ -189,6 +189,23 @@
               <ul v-if="reportResult.recommendations && reportResult.recommendations.length" class="ai-conclusion-list">
                 <li v-for="(rec, idx) in reportResult.recommendations" :key="idx">{{ rec }}</li>
               </ul>
+              <div class="ai-action-row">
+                <el-button size="small" type="primary" plain @click="$router.push(`/versions/${selectedVersionId}/issues`)">
+                  查看版本质检看板
+                </el-button>
+                <el-button
+                  v-if="reportResult.facts?.version?.status === 'draft' || Number(reportResult.facts?.version?.open_issue_count || 0) > 0"
+                  size="small"
+                  type="warning"
+                  plain
+                  @click="$router.push(`/versions/${selectedVersionId}/publish`)"
+                >
+                  前往修复与发布
+                </el-button>
+                <el-button size="small" plain @click="$router.push({ path: '/lineage', query: { version_id: selectedVersionId } })">
+                  追踪下游影响血缘
+                </el-button>
+              </div>
             </div>
 
             <el-row :gutter="16">
@@ -699,6 +716,15 @@ onBeforeUnmount(() => {
   color: var(--rdg-text-secondary);
   font-size: 13.5px;
   line-height: 1.8;
+}
+
+.ai-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rdg-primary-border);
 }
 
 .ai-sql-card {

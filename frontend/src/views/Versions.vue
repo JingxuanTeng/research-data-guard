@@ -58,14 +58,14 @@
           <el-table-column prop="sample_count" label="样本数" width="90" align="right" />
           <el-table-column prop="issue_open_count" label="未解决异常" width="110" align="right">
             <template #default="{ row }">
-              <span :style="{ color: row.issue_open_count > 0 ? '#f56c6c' : '#67c23a' }">
+              <span :style="{ color: row.issue_open_count > 0 ? 'var(--rdg-danger)' : 'var(--rdg-success)', fontWeight: 600 }">
                 {{ row.issue_open_count }}
               </span>
             </template>
           </el-table-column>
           <el-table-column label="质量分" width="100" align="right">
             <template #default="{ row }">
-              <span :style="{ color: row.quality_score == null ? '#909399' : '#303133' }">
+              <span :style="{ color: row.quality_score == null ? 'var(--rdg-text-muted)' : 'var(--rdg-text)', fontWeight: row.quality_score == null ? 400 : 600 }">
                 {{ row.quality_score == null ? '—' : row.quality_score }}
               </span>
             </template>
@@ -184,7 +184,7 @@ onMounted(async () => {
 
 <style scoped>
 .vs-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
-.vs-sub { color: #999; font-size: 13px; margin: 6px 0 0; max-width: 660px; line-height: 1.6; }
+.vs-sub { color: var(--rdg-text-muted); font-size: 13px; margin: 6px 0 0; max-width: 660px; line-height: 1.6; }
 .vs-toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.vs-summary { font-size: 13px; color: #606266; margin-bottom: 10px; }
+.vs-summary { font-size: 13px; color: var(--rdg-text-secondary); margin-bottom: 10px; }
 </style>
