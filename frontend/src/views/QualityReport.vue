@@ -39,27 +39,27 @@
 
       <template v-else>
         <el-row :gutter="16" class="qr-stats">
-          <el-col :span="6">
-            <div class="qr-stat">
+          <el-col :xs="12" :sm="6">
+            <div class="qr-stat qr-stat-teal">
               <div class="qr-stat-value" :style="{ color: scoreColor }">{{ formatScore(scoreInfo.score) }}</div>
               <div class="qr-stat-label">质量总分</div>
             </div>
           </el-col>
-          <el-col :span="6">
-            <div class="qr-stat">
+          <el-col :xs="12" :sm="6">
+            <div class="qr-stat qr-stat-blue">
               <div class="qr-stat-value">{{ scoreInfo.sample_total ?? '-' }}</div>
               <div class="qr-stat-label">样本总数</div>
             </div>
           </el-col>
-          <el-col :span="6">
-            <div class="qr-stat">
-              <div class="qr-stat-value" style="color:#e6a23c">{{ scoreInfo.distinct_issue_samples ?? '-' }}</div>
+          <el-col :xs="12" :sm="6">
+            <div class="qr-stat qr-stat-amber">
+              <div class="qr-stat-value" style="color:var(--rdg-amber-bright)">{{ scoreInfo.distinct_issue_samples ?? '-' }}</div>
               <div class="qr-stat-label">异常样本数（去重）</div>
             </div>
           </el-col>
-          <el-col :span="6">
-            <div class="qr-stat">
-              <div class="qr-stat-value" style="color:#f56c6c">{{ scoreInfo.issue_count ?? '-' }}</div>
+          <el-col :xs="12" :sm="6">
+            <div class="qr-stat qr-stat-rose">
+              <div class="qr-stat-value" style="color:var(--rdg-danger)">{{ scoreInfo.issue_count ?? '-' }}</div>
               <div class="qr-stat-label">未解决异常条数</div>
             </div>
           </el-col>
@@ -88,7 +88,7 @@
           </div>
         </div>
 
-        <div class="page-card qr-block">
+        <div class="qr-section-box">
           <h3>AI 治理建议</h3>
           <div v-if="aiResult" class="qr-ai">
             <el-alert :title="aiResult.summary" type="info" show-icon :closable="false" style="margin-bottom:12px" />
@@ -106,7 +106,7 @@
           <div v-else class="qr-empty-tip">点击右上角「生成AI建议」，基于该版本的标签分布与质检汇总生成处置建议。</div>
         </div>
 
-        <div class="page-card qr-block">
+        <div class="qr-section-box">
           <div class="qr-block-head">
             <h3>异常明细（open + 已处置）</h3>
             <span class="qr-count">共 {{ issues.length }} 条</span>
@@ -136,10 +136,11 @@
 </template>
 
 <script setup>
-import { ref, computed, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import api from '../api'
 import { ElMessage } from '../plugins/services'
-import echarts from '../utils/echarts'
+import echarts, { getChartTokens } from '../utils/echarts'
+import { currentTheme } from '../utils/theme'
 
 /** 八类质检规则（与 quality_rule.rule_type 枚举一致） */
 const RULE_TYPES = [
@@ -326,6 +327,7 @@ const renderGauge = async () => {
   const value = scoreInfo.value.score === null || scoreInfo.value.score === undefined
     ? 0
     : Number(scoreInfo.value.score)
+  const tk = getChartTokens()
   gaugeChart.setOption({
     series: [{
       type: 'gauge',
@@ -335,16 +337,18 @@ const renderGauge = async () => {
       max: 100,
       splitNumber: 5,
       radius: '88%',
-      progress: { show: true, width: 16, itemStyle: { color: scoreColor.value } },
-      axisLine: { lineStyle: { width: 16, color: [[1, '#ebeef5']] } },
+      progress: { show: true, width: 16, roundCap: true, itemStyle: { color: scoreColor.value } },
+      axisLine: { roundCap: true, lineStyle: { width: 16, color: [[1, tk.trackBg]] } },
       axisTick: { show: false },
-      splitLine: { length: 10, lineStyle: { color: '#c0c4cc' } },
-      axisLabel: { distance: 18, fontSize: 10, color: '#909399' },
+      splitLine: { length: 10, lineStyle: { color: tk.axisLine } },
+      axisLabel: { distance: 18, fontSize: 10, color: tk.muted },
       pointer: { show: false },
-      title: { offsetCenter: [0, '34%'], fontSize: 13, color: '#606266' },
+      title: { offsetCenter: [0, '34%'], fontSize: 13, color: tk.muted },
       detail: {
         valueAnimation: true,
-        fontSize: 28,
+        fontSize: 30,
+        fontWeight: 700,
+        color: tk.text,
         offsetCenter: [0, '0%'],
         formatter: scoreInfo.value.score === null || scoreInfo.value.score === undefined ? '-' : '{value}',
       },
@@ -361,21 +365,29 @@ const renderRadar = async () => {
   if (!radarChart) radarChart = echarts.init(radarRef.value)
   const values = radarValues.value
   const maxVal = Math.max(1, ...values.map((v) => v))
+  const tk = getChartTokens()
   radarChart.setOption({
-    tooltip: { trigger: 'item' },
+    tooltip: {
+      trigger: 'item',
+      backgroundColor: tk.tooltipBg,
+      borderColor: tk.tooltipBorder,
+      textStyle: { color: tk.tooltipText },
+    },
     radar: {
       radius: '64%',
       indicator: RULE_TYPES.map((r) => ({ name: r.label, max: maxVal })),
-      axisName: { color: '#606266', fontSize: 11 },
-      splitArea: { areaStyle: { color: ['#fafafa', '#fff'] } },
+      axisName: { color: tk.muted, fontSize: 11 },
+      splitLine: { lineStyle: { color: tk.splitLine } },
+      axisLine: { lineStyle: { color: tk.axisLine } },
+      splitArea: { areaStyle: { color: tk.radarSplit } },
     },
     series: [{
       name: '规则命中异常数',
       type: 'radar',
-      symbolSize: 5,
-      areaStyle: { opacity: 0.28, color: '#409eff' },
-      lineStyle: { color: '#409eff', width: 2 },
-      itemStyle: { color: '#409eff' },
+      symbolSize: 6,
+      areaStyle: { opacity: 0.25, color: tk.primary },
+      lineStyle: { color: tk.primary, width: 2 },
+      itemStyle: { color: tk.primary },
       data: [{ value: values, name: '命中异常数' }],
     }],
   }, true)
@@ -400,21 +412,45 @@ const renderTrend = async () => {
     }
   })
   const items = Array.from(seen.values())
+  const tk = getChartTokens()
 
   trendChart.setOption({
-    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: (v) => `${Number(v).toFixed(2)} 分` },
+    tooltip: {
+      trigger: 'axis',
+      backgroundColor: tk.tooltipBg,
+      borderColor: tk.tooltipBorder,
+      textStyle: { color: tk.tooltipText },
+      axisPointer: { type: 'shadow' },
+      valueFormatter: (v) => `${Number(v).toFixed(2)} 分`,
+    },
     grid: { left: 56, right: 24, top: 30, bottom: 40 },
-    xAxis: { type: 'category', data: items.map((i) => i.label), axisLabel: { interval: 0, rotate: items.length > 5 ? 20 : 0 } },
-    yAxis: { type: 'value', name: '质量分', min: 0, max: 100 },
+    xAxis: {
+      type: 'category',
+      data: items.map((i) => i.label),
+      axisLine: { lineStyle: { color: tk.axisLine } },
+      axisLabel: { interval: 0, rotate: items.length > 5 ? 20 : 0, color: tk.muted },
+    },
+    yAxis: {
+      type: 'value',
+      name: '质量分',
+      min: 0,
+      max: 100,
+      nameTextStyle: { color: tk.muted },
+      axisLabel: { color: tk.muted },
+      splitLine: { lineStyle: { color: tk.splitLine, type: 'dashed' } },
+    },
     series: [{
       name: '质量分',
       type: 'bar',
-      barMaxWidth: 46,
+      barMaxWidth: 44,
       data: items.map((i) => ({
         value: i.score,
-        itemStyle: { color: i.score >= 95 ? '#67c23a' : i.score >= 80 ? '#e6a23c' : '#f56c6c' },
+        itemStyle: {
+          color: i.score >= 95 ? tk.success : i.score >= 80 ? tk.amber : tk.danger,
+          borderRadius: [6, 6, 0, 0],
+        },
       })),
-      label: { show: true, position: 'top', formatter: (p) => Number(p.value).toFixed(1) },
+      label: { show: true, position: 'top', color: tk.text, formatter: (p) => Number(p.value).toFixed(1) },
     }],
   }, true)
   trendChart.resize()
@@ -457,6 +493,13 @@ const handleResize = () => {
   if (trendChart) trendChart.resize()
 }
 
+watch(currentTheme, async () => {
+  await nextTick()
+  await renderGauge()
+  await renderRadar()
+  await renderTrend()
+})
+
 onMounted(async () => {
   window.addEventListener('resize', handleResize)
   await fetchDatasets()
@@ -477,35 +520,51 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .qr-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
-.qr-sub { color: #999; font-size: 13px; margin: 6px 0 0; }
+.qr-sub { color: var(--rdg-text-muted); font-size: 13px; margin: 6px 0 0; }
 .qr-toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .qr-stats { margin-top: 16px; }
 .qr-stat {
-  background: #fff;
-  border: 1px solid #ebeef5;
-  border-radius: 6px;
-  padding: 16px;
+  background: var(--rdg-surface-muted);
+  border: 1px solid var(--rdg-border);
+  border-radius: var(--rdg-radius-md);
+  padding: 16px 14px;
+  min-height: 100px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
   text-align: center;
   margin-bottom: 16px;
 }
-.qr-stat-value { font-size: 26px; font-weight: 600; color: #303133; }
-.qr-stat-label { margin-top: 6px; color: #909399; font-size: 13px; }
+.qr-stat-teal { background: var(--rdg-surface-teal); border-color: var(--rdg-primary-border); }
+.qr-stat-blue { background: var(--rdg-surface-blue); }
+.qr-stat-amber { background: var(--rdg-surface-amber); }
+.qr-stat-rose { background: var(--rdg-surface-rose); }
+.qr-stat-value { font-size: 28px; font-weight: 700; color: var(--rdg-text); font-variant-numeric: tabular-nums; }
+.qr-stat-label { margin-top: 6px; color: var(--rdg-text-muted); font-size: 12.5px; font-weight: 500; }
 .qr-chart-card {
-  background: #fff;
-  border: 1px solid #ebeef5;
-  border-radius: 6px;
-  padding: 16px;
+  background: var(--rdg-surface-muted);
+  border: 1px solid var(--rdg-border);
+  border-radius: var(--rdg-radius-md);
+  padding: 16px 18px;
   margin-bottom: 16px;
 }
-.qr-chart-card h3 { margin: 0 0 8px; font-size: 15px; color: #303133; }
-.qr-hint { font-weight: 400; font-size: 12px; color: #a8abb2; }
+.qr-chart-card h3 { margin: 0 0 8px; font-size: 14.5px; color: var(--rdg-text); }
+.qr-hint { font-weight: 400; font-size: 12px; color: var(--rdg-text-muted); }
 .qr-chart-wrap { min-height: 260px; }
 .qr-chart { width: 100%; height: 260px; }
 .qr-chart-gauge { height: 260px; }
-.qr-block { margin-top: 0; }
+.qr-section-box {
+  background: var(--rdg-surface-muted);
+  border: 1px solid var(--rdg-border);
+  border-radius: var(--rdg-radius-md);
+  padding: 16px 18px;
+  margin-bottom: 16px;
+}
+.qr-section-box h3 { margin: 0 0 10px; font-size: 15px; color: var(--rdg-text); }
 .qr-block-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
-.qr-count { color: #909399; font-size: 13px; }
-.qr-ai-label { font-weight: 600; margin-bottom: 8px; color: #303133; }
-.qr-ai-list { padding-left: 20px; color: #606266; line-height: 1.9; margin: 0; }
-.qr-empty-tip { color: #909399; font-size: 13px; }
+.qr-block-head h3 { margin: 0; }
+.qr-count { color: var(--rdg-text-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.qr-ai-label { font-weight: 600; margin-bottom: 8px; color: var(--rdg-text); }
+.qr-ai-list { padding-left: 20px; color: var(--rdg-text-secondary); line-height: 1.9; margin: 0; }
+.qr-empty-tip { color: var(--rdg-text-muted); font-size: 13px; }
 </style>

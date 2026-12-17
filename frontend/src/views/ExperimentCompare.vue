@@ -44,10 +44,11 @@
 </template>
 
 <script setup>
-import { ref, onMounted, nextTick } from 'vue'
+import { ref, watch, onMounted, nextTick } from 'vue'
 import api from '../api'
 import { ElMessage } from '../plugins/services'
-import echarts from '../utils/echarts'
+import echarts, { getChartTokens } from '../utils/echarts'
+import { currentTheme } from '../utils/theme'
 
 const experiments = ref([])
 const expA = ref(null)
@@ -89,18 +90,39 @@ const renderChart = () => {
   if (chart) chart.dispose()
   chart = echarts.init(chartRef.value)
   const valMetrics = results.value.filter(r => r.split === 'val')
+  const tk = getChartTokens()
   chart.setOption({
-    title: { text: '指标对比 (val)', left: 'center' },
-    tooltip: { trigger: 'axis' },
-    legend: { data: ['实验A', '实验B'], bottom: 0 },
-    xAxis: { type: 'category', data: valMetrics.map(r => r.metric_name) },
-    yAxis: { type: 'value', min: 0.7, max: 0.9 },
+    title: { text: '指标对比 (val)', left: 'center', textStyle: { color: tk.text, fontSize: 15 } },
+    tooltip: {
+      trigger: 'axis',
+      backgroundColor: tk.tooltipBg,
+      borderColor: tk.tooltipBorder,
+      textStyle: { color: tk.tooltipText },
+    },
+    legend: { data: ['实验A', '实验B'], bottom: 0, textStyle: { color: tk.muted } },
+    xAxis: {
+      type: 'category',
+      data: valMetrics.map(r => r.metric_name),
+      axisLine: { lineStyle: { color: tk.axisLine } },
+      axisLabel: { color: tk.muted },
+    },
+    yAxis: {
+      type: 'value',
+      min: 0.7,
+      max: 0.9,
+      axisLabel: { color: tk.muted },
+      splitLine: { lineStyle: { color: tk.splitLine, type: 'dashed' } },
+    },
     series: [
-      { name: '实验A', type: 'bar', data: valMetrics.map(r => r.value_a), itemStyle: { color: '#409eff' } },
-      { name: '实验B', type: 'bar', data: valMetrics.map(r => r.value_b), itemStyle: { color: '#67c23a' } },
+      { name: '实验A', type: 'bar', barMaxWidth: 40, data: valMetrics.map(r => r.value_a), itemStyle: { color: tk.cobalt, borderRadius: [6, 6, 0, 0] } },
+      { name: '实验B', type: 'bar', barMaxWidth: 40, data: valMetrics.map(r => r.value_b), itemStyle: { color: tk.primary, borderRadius: [6, 6, 0, 0] } },
     ],
   })
 }
+
+watch(currentTheme, () => {
+  if (results.value.length > 0) renderChart()
+})
 
 onMounted(fetchExperiments)
 </script>

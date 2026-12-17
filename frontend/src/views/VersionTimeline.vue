@@ -348,9 +348,21 @@ onMounted(fetchVersions)
 </script>
 
 <style scoped>
-.filters { display:flex; flex-wrap:wrap; gap:8px; margin:20px 0 10px }
-.filters button { padding:6px 12px; border:1px solid #dce1ed; border-radius:6px; background:white; color:#454e67; cursor:pointer }
-.filters button[aria-pressed=true] { background:#edf2ff; border-color:#6378da; color:#354bad }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0 10px; }
+.filters button {
+  padding: 6px 12px;
+  border: 1px solid var(--rdg-border);
+  border-radius: 6px;
+  background: var(--rdg-surface);
+  color: var(--rdg-text-secondary);
+  cursor: pointer;
+}
+.filters button[aria-pressed=true] {
+  background: var(--rdg-primary-soft);
+  border-color: var(--rdg-primary);
+  color: var(--rdg-primary);
+  font-weight: 600;
+}
 .change { display:grid; grid-template-columns:74px 1fr 1fr; gap:8px; margin:3px 0 }
 .change span { padding:3px 6px; white-space:pre-wrap; overflow-wrap:anywhere; min-width:0 }
 .old { background:#fff0ef; color:#a3342d }

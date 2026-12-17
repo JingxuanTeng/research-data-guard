@@ -26,9 +26,9 @@
         <span class="sys-count">共 {{ users.length }} 个账号</span>
       </div>
       <el-table :data="users" v-loading="usersLoading" stripe>
-        <el-table-column prop="user_id" label="用户ID" width="100" />
-        <el-table-column prop="username" label="账号" width="180" />
-        <el-table-column prop="display_name" label="显示名" min-width="160" />
+        <el-table-column prop="user_id" label="用户ID" width="90" />
+        <el-table-column prop="username" label="账号" width="140" />
+        <el-table-column prop="display_name" label="显示名" width="140" />
         <el-table-column prop="role" label="系统角色" width="140">
           <template #default="{ row }">
             <el-tag :type="row.role === 'admin' ? 'danger' : 'info'" size="small">
@@ -36,7 +36,7 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="说明">
+        <el-table-column label="说明" min-width="240">
           <template #default="{ row }">
             {{ row.role === 'admin' ? '全放行，不受项目角色限制' : '按项目成员角色（viewer/reviewer/editor/owner）鉴权' }}
           </template>
@@ -157,21 +157,21 @@ onMounted(fetchUsers)
 
 <style scoped>
 .sys-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
-.sys-sub { color: #999; font-size: 13px; margin: 6px 0 0; }
+.sys-sub { color: var(--rdg-text-muted); font-size: 13px; margin: 6px 0 0; }
 .sys-toolbar { display: flex; gap: 8px; }
 .sys-block-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
-.sys-block-head h3 { margin: 0; font-size: 16px; }
-.sys-count { color: #909399; font-size: 13px; }
+.sys-block-head h3 { margin: 0; font-size: 16px; color: var(--rdg-text); }
+.sys-count { color: var(--rdg-text-muted); font-size: 13px; }
 .sys-exp-card {
-  background: #fafafa;
-  border: 1px solid #ebeef5;
-  border-radius: 6px;
-  padding: 14px 16px;
+  background: var(--rdg-surface-muted);
+  border: 1px solid var(--rdg-border);
+  border-radius: var(--rdg-radius-md);
+  padding: 16px 18px;
   margin-bottom: 16px;
-  min-height: 168px;
+  min-height: 176px;
 }
-.sys-exp-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
-.sys-exp-purpose { color: #606266; font-size: 13px; line-height: 1.6; margin-bottom: 8px; }
-.sys-exp-list { margin: 0 0 8px; padding-left: 18px; color: #606266; font-size: 13px; line-height: 1.8; }
-.sys-exp-path { color: #909399; font-size: 12px; }
+.sys-exp-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; color: var(--rdg-text); }
+.sys-exp-purpose { color: var(--rdg-text-secondary); font-size: 13px; line-height: 1.65; margin-bottom: 10px; }
+.sys-exp-list { margin: 0 0 10px; padding-left: 18px; color: var(--rdg-text-secondary); font-size: 13px; line-height: 1.8; }
+.sys-exp-path { color: var(--rdg-text-muted); font-size: 12px; font-family: var(--rdg-font-mono); }
 </style>

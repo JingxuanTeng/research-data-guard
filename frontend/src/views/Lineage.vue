@@ -30,7 +30,9 @@
           style="margin-bottom:16px"
         />
 
-        <div ref="chartRef" style="width:100%;height:460px;margin-bottom:24px"></div>
+        <div class="ln-graph-stage">
+          <div ref="chartRef" style="width:100%;height:440px"></div>
+        </div>
 
         <el-table :data="result.nodes" stripe>
           <el-table-column prop="depth" label="层级" width="80">
@@ -167,7 +169,8 @@ import { ref, computed, nextTick, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute } from 'vue-router'
 import api from '../api'
 import { ElMessage } from '../plugins/services'
-import echarts from '../utils/echarts'
+import echarts, { getChartTokens } from '../utils/echarts'
+import { currentTheme } from '../utils/theme'
 
 const route = useRoute()
 const versionId = ref('1')
@@ -230,12 +233,15 @@ const renderChart = () => {
   if (chart) chart.dispose()
   chart = echarts.init(chartRef.value)
 
+  const tk = getChartTokens()
   const nodes = result.value.nodes.map(n => ({
     id: `${n.node_type}_${n.node_id}`,
     name: n.label,
-    symbolSize: n.depth === 0 ? 60 : 40,
+    symbolSize: n.depth === 0 ? 58 : 42,
     itemStyle: {
-      color: n.sample_state === 'same' ? '#dd8029' : n.node_type === 'version' ? '#5269cd' : '#20997f'
+      color: n.sample_state === 'same' ? tk.amber : n.node_type === 'version' ? tk.cobalt : tk.primary,
+      borderColor: tk.isDark ? '#0f172a' : '#ffffff',
+      borderWidth: 2,
     },
   }))
 
@@ -245,18 +251,24 @@ const renderChart = () => {
   }))
 
   chart.setOption({
-    title: { text: '异常影响追踪图', left: 'center' },
-    tooltip: { renderMode: 'richText' },
+    title: { text: '异常影响追踪图', left: 'center', top: 10, textStyle: { color: tk.text, fontSize: 15 } },
+    tooltip: {
+      renderMode: 'richText',
+      backgroundColor: tk.tooltipBg,
+      borderColor: tk.tooltipBorder,
+      textStyle: { color: tk.tooltipText },
+    },
     series: [{
       type: 'graph',
       layout: 'force',
       data: nodes,
       links: edges,
       edgeSymbol: ['none', 'arrow'],
+      edgeSymbolSize: [4, 10],
       roam: true,
-      label: { show: true, position: 'right' },
+      label: { show: true, position: 'right', color: tk.text, fontSize: 12 },
       force: { repulsion: 380, edgeLength: 135 },
-      lineStyle: { color: '#aaa', curveness: 0.1 },
+      lineStyle: { color: tk.muted, width: 2, curveness: 0.12 },
     }],
   })
 }
@@ -325,6 +337,10 @@ onMounted(() => {
   querySample()
 })
 
+watch(currentTheme, () => {
+  if (result.value) renderChart()
+})
+
 watch(() => route.query, (query) => {
   request++
   loading.value = false
@@ -343,13 +359,40 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.ln-sub { color: #999; font-size: 13px; margin: 6px 0 0; line-height: 1.7; }
+.ln-sub { color: var(--rdg-text-muted); font-size: 13px; margin: 6px 0 0; line-height: 1.7; }
 .ln-toolbar { display: flex; gap: 8px; align-items: center; margin: 16px 0; flex-wrap: wrap; }
 .ln-sample-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
-.ln-section-title { margin: 0 0 8px; font-size: 14px; color: #303133; }
-.ln-count { font-weight: 400; font-size: 12px; color: #909399; margin-left: 8px; }
-.metrics { display:flex; align-items:center; gap:24px; flex-wrap:wrap; font-size:14px; color:#526077 }
-.metrics b { margin-left:6px; font-size:22px; color:#374790 }
-.explain { line-height:1.7; color:#7b451b; background:#fff6ea; padding:12px; border-radius:6px }
-.metrics, .explain { margin-bottom:16px }
+.ln-section-title { margin: 0 0 8px; font-size: 14px; color: var(--rdg-text); }
+.ln-count { font-weight: 400; font-size: 12px; color: var(--rdg-text-muted); margin-left: 8px; }
+.ln-graph-stage {
+  background-color: var(--rdg-surface-muted);
+  background-image: radial-gradient(var(--rdg-canvas-dot) 1.4px, transparent 1.4px);
+  background-size: 18px 18px;
+  border: 1px solid var(--rdg-border);
+  border-radius: var(--rdg-radius-md);
+  padding: 8px;
+  margin-bottom: 20px;
+}
+.metrics {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  flex-wrap: wrap;
+  font-size: 13.5px;
+  color: var(--rdg-text-secondary);
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: var(--rdg-surface-muted);
+  border: 1px solid var(--rdg-border);
+}
+.metrics b { margin-left: 6px; font-size: 20px; color: var(--rdg-primary); font-variant-numeric: tabular-nums; }
+.explain {
+  line-height: 1.7;
+  color: var(--rdg-amber);
+  background: var(--rdg-surface-amber);
+  border: 1px solid rgba(217, 119, 6, 0.25);
+  padding: 12px 14px;
+  border-radius: 8px;
+}
+.metrics, .explain { margin-bottom: 16px; }
 </style>

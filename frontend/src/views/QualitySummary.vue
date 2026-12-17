@@ -53,17 +53,43 @@ header, .score, .checks div { display:flex; align-items:center; flex-wrap:wrap; 
 header, .checks div { justify-content:space-between }
 header { margin-bottom:18px }
 header h2, .score h3 { margin:0 }
-.summary { display:grid; grid-template-columns:auto 1fr; align-items:center; gap:18px 6%; background:#f6f8fe; padding:24px; border-radius:12px; margin-bottom:28px }
-.score { gap:18px }
-.ring { width:94px; height:94px; border-radius:50%; background:conic-gradient(#5068d4 var(--rate), #dfe4f4 0); display:grid; place-items:center }
-.ring strong { width:78px; line-height:78px; text-align:center; border-radius:50%; background:white; color:#344baf; font-size:26px }
-.summary p { margin:6px 0 0; font-size:14px; color:#526077 }
-.checks { display:grid; grid-template-columns:repeat(2,1fr); gap:16px 9%; font-size:14px }
-.checks div { border-bottom:1px solid #dce3f0; padding-bottom:8px }
-.checks b { font-size:18px }
-.summary .note { grid-column:1 / -1; font-size:13px; line-height:1.7 }
-.summary .delta { color:#04765e }
-.summary .negative { color:#b94721 }
+.summary {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 18px 6%;
+  background: var(--rdg-surface-teal);
+  border: 1px solid var(--rdg-primary-border);
+  padding: 22px 24px;
+  border-radius: var(--rdg-radius-md);
+  margin-bottom: 24px;
+}
+.score { gap: 18px; }
+.ring {
+  width: 94px;
+  height: 94px;
+  border-radius: 50%;
+  background: conic-gradient(var(--rdg-primary) var(--rate), var(--rdg-border) 0);
+  display: grid;
+  place-items: center;
+}
+.ring strong {
+  width: 78px;
+  line-height: 78px;
+  text-align: center;
+  border-radius: 50%;
+  background: var(--rdg-surface);
+  color: var(--rdg-primary);
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+}
+.summary p { margin: 6px 0 0; font-size: 14px; color: var(--rdg-text-secondary); }
+.checks { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px 9%; font-size: 14px; color: var(--rdg-text-secondary); }
+.checks div { border-bottom: 1px solid var(--rdg-border); padding-bottom: 8px; }
+.checks b { font-size: 18px; color: var(--rdg-text); font-variant-numeric: tabular-nums; }
+.summary .note { grid-column: 1 / -1; font-size: 13px; line-height: 1.7; color: var(--rdg-text-muted); }
+.summary .delta { color: var(--rdg-success); font-weight: 600; }
+.summary .negative { color: var(--rdg-danger); }
 .report-only { display:none }
 @media(max-width:1000px) { .summary { grid-template-columns:1fr } }
 @media print {
