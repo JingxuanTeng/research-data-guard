@@ -1,9 +1,32 @@
 <template>
   <div>
-    <div class="page-card">
-      <h2>数据工作台</h2>
+    <div class="wb-hero">
+      <div class="wb-hero-main">
+        <h2>科研数据治理总览</h2>
+        <p>实时观测版本质量得分、未解决异常分布、实验评测增益与最近质检流水</p>
+      </div>
+      <div class="wb-hero-stats">
+        <div class="hero-kpi">
+          <span class="hero-kpi-val">{{ datasets.length }}</span>
+          <span class="hero-kpi-label">受管数据集</span>
+        </div>
+        <div class="hero-kpi">
+          <span class="hero-kpi-val">{{ wb.score_trend.length }}</span>
+          <span class="hero-kpi-label">已评版本数</span>
+        </div>
+        <div class="hero-kpi">
+          <span class="hero-kpi-val is-teal">{{ latestAvgScore }}</span>
+          <span class="hero-kpi-label">平均质量分</span>
+        </div>
+        <div class="hero-kpi">
+          <span class="hero-kpi-val" :class="{ 'is-amber': wb.anomaly_ranking.length > 0 }">{{ wb.anomaly_ranking.length }}</span>
+          <span class="hero-kpi-label">待治理版本</span>
+        </div>
+      </div>
+    </div>
 
-      <el-tabs v-model="activeTab" style="margin-top:8px">
+    <div class="page-card">
+      <el-tabs v-model="activeTab">
         <!-- ==================== 工作台（新增：/stats/workbench） ==================== -->
         <el-tab-pane label="工作台" name="workbench">
           <div class="wb-quick">
@@ -20,7 +43,7 @@
           </div>
 
           <el-row :gutter="16">
-            <el-col :span="14">
+            <el-col :xs="24" :md="13">
               <div class="dash-chart-card">
                 <h3>治理总分趋势（各版本当前质量分）</h3>
                 <div v-loading="wbLoading" class="dash-chart-wrap-inner">
@@ -33,9 +56,9 @@
                 </div>
               </div>
             </el-col>
-            <el-col :span="10">
+            <el-col :xs="24" :md="11">
               <div class="dash-chart-card">
-                <h3>异常率排名（open 异常率最高版本）</h3>
+                <h3>异常率排名（open 异常率最高）</h3>
                 <div v-loading="wbLoading" class="dash-chart-wrap-inner">
                   <div v-show="wb.anomaly_ranking.length > 0" ref="wbRankRef" class="dash-chart"></div>
                   <el-empty
@@ -184,10 +207,11 @@
 </template>
 
 <script setup>
-import { ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import api from '../api'
 import { ElMessage } from '../plugins/services'
-import echarts from '../utils/echarts'
+import echarts, { getChartTokens } from '../utils/echarts'
+import { currentTheme } from '../utils/theme'
 
 /** 当前激活的 tab（workbench / quality / trend / project） */
 const activeTab = ref('workbench')
@@ -206,6 +230,12 @@ const quickLinks = [
 
 // ---------------- 工作台（/stats/workbench） ----------------
 const wb = ref({ anomaly_ranking: [], score_trend: [], recent_runs: [] })
+const latestAvgScore = computed(() => {
+  const rows = wb.value.score_trend || []
+  if (!rows.length) return '-'
+  const avg = rows.reduce((sum, r) => sum + Number(r.current_score ?? 0), 0) / rows.length
+  return avg.toFixed(1)
+})
 const wbLoading = ref(false)
 const wbScoreRef = ref(null)
 const wbRankRef = ref(null)
@@ -278,27 +308,40 @@ const renderWbScore = async () => {
   if (wbScoreRef.value.offsetWidth === 0) return
   if (!wbScoreChart) wbScoreChart = echarts.init(wbScoreRef.value)
   const rows = wb.value.score_trend
+  const tk = getChartTokens()
   wbScoreChart.setOption({
     tooltip: {
       trigger: 'axis',
+      backgroundColor: tk.tooltipBg,
+      borderColor: tk.tooltipBorder,
+      textStyle: { color: tk.tooltipText },
       valueFormatter: (v) => (v === null || v === undefined ? '-' : `${Number(v).toFixed(2)} 分`),
     },
-    grid: { left: 56, right: 24, top: 30, bottom: 56 },
+    grid: { left: 52, right: 48, top: 30, bottom: 56, containLabel: true },
     xAxis: {
       type: 'category',
       boundaryGap: false,
       data: rows.map((r) => `${r.dataset_name}/${r.version_no}`),
-      axisLabel: { interval: 0, rotate: rows.length > 5 ? 25 : 0, fontSize: 11 },
+      axisLine: { lineStyle: { color: tk.axisLine } },
+      axisLabel: { interval: 0, rotate: rows.length > 5 ? 25 : 0, fontSize: 11, color: tk.muted },
     },
-    yAxis: { type: 'value', name: '质量分', min: 0, max: 100 },
+    yAxis: {
+      type: 'value',
+      name: '质量分',
+      min: 0,
+      max: 100,
+      nameTextStyle: { color: tk.muted },
+      axisLabel: { color: tk.muted },
+      splitLine: { lineStyle: { color: tk.splitLine, type: 'dashed' } },
+    },
     series: [{
       name: '当前质量分',
       type: 'line',
       smooth: true,
       symbolSize: 8,
-      lineStyle: { color: '#409eff', width: 2 },
-      itemStyle: { color: '#409eff' },
-      areaStyle: { color: 'rgba(64,158,255,0.12)' },
+      lineStyle: { color: tk.primary, width: 2.5 },
+      itemStyle: { color: tk.primary },
+      areaStyle: { color: tk.primaryArea },
       data: rows.map((r) => Number(r.current_score ?? 0)),
     }],
   }, true)
@@ -313,9 +356,13 @@ const renderWbRank = async () => {
   if (!wbRankChart) wbRankChart = echarts.init(wbRankRef.value)
   // 横向柱图：反转使榜首显示在最上方
   const items = wb.value.anomaly_ranking.slice().reverse()
+  const tk = getChartTokens()
   wbRankChart.setOption({
     tooltip: {
       trigger: 'axis',
+      backgroundColor: tk.tooltipBg,
+      borderColor: tk.tooltipBorder,
+      textStyle: { color: tk.tooltipText },
       axisPointer: { type: 'shadow' },
       formatter: (params) => {
         const p = Array.isArray(params) ? params[0] : params
@@ -323,19 +370,28 @@ const renderWbRank = async () => {
         return `${row.dataset_name}/${row.version_no}<br/>异常率：${Number(row.issue_rate_pct || 0).toFixed(2)}%<br/>open 异常：${row.open_count}`
       },
     },
-    grid: { left: 10, right: 40, top: 16, bottom: 24, containLabel: true },
-    xAxis: { type: 'value', name: '%', max: (v) => Math.min(100, Math.ceil(v.max) + 5) },
+    grid: { left: 8, right: 48, top: 16, bottom: 24, containLabel: true },
+    xAxis: {
+      type: 'value',
+      name: '%',
+      splitNumber: 2,
+      max: (v) => Math.min(100, Math.ceil(v.max) + 5),
+      nameTextStyle: { color: tk.muted },
+      axisLabel: { color: tk.muted, hideOverlap: true },
+      splitLine: { lineStyle: { color: tk.splitLine, type: 'dashed' } },
+    },
     yAxis: {
       type: 'category',
       data: items.map((r) => `${r.dataset_name}/${r.version_no}`),
-      axisLabel: { fontSize: 11, width: 120, overflow: 'truncate' },
+      axisLine: { lineStyle: { color: tk.axisLine } },
+      axisLabel: { fontSize: 11, width: 100, overflow: 'truncate', color: tk.muted },
     },
     series: [{
       name: '异常率',
       type: 'bar',
-      barMaxWidth: 22,
-      itemStyle: { color: '#f56c6c' },
-      label: { show: true, position: 'right', formatter: (p) => `${Number(p.value).toFixed(1)}%` },
+      barMaxWidth: 20,
+      itemStyle: { color: tk.danger, borderRadius: [0, 6, 6, 0] },
+      label: { show: true, position: 'right', color: tk.text, formatter: (p) => `${Number(p.value).toFixed(1)}%` },
       data: items.map((r) => Number(r.issue_rate_pct || 0)),
     }],
   }, true)
@@ -377,40 +433,55 @@ const renderQualityChart = async () => {
     qualityChart = echarts.init(qualityChartRef.value)
   }
   const categories = qualityRows.value.map((r) => r.version_no)
+  const tk = getChartTokens()
   qualityChart.setOption({
-    title: { text: '各版本 Open 异常分布', left: 'center', top: 0, textStyle: { fontSize: 14 } },
-    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-    legend: { data: ['高异常', '中异常', '低异常'], top: 26 },
+    title: { text: '各版本 Open 异常分布', left: 'center', top: 0, textStyle: { fontSize: 14, color: tk.text } },
+    tooltip: {
+      trigger: 'axis',
+      backgroundColor: tk.tooltipBg,
+      borderColor: tk.tooltipBorder,
+      textStyle: { color: tk.tooltipText },
+      axisPointer: { type: 'shadow' },
+    },
+    legend: { data: ['高异常', '中异常', '低异常'], top: 26, textStyle: { color: tk.muted } },
     grid: { left: 60, right: 24, top: 68, bottom: 32 },
     xAxis: {
       type: 'category',
       data: categories,
-      axisLabel: { interval: 0 },
+      axisLine: { lineStyle: { color: tk.axisLine } },
+      axisLabel: { interval: 0, color: tk.muted },
     },
-    yAxis: { type: 'value', name: '异常数', minInterval: 1 },
+    yAxis: {
+      type: 'value',
+      name: '异常数',
+      minInterval: 1,
+      nameTextStyle: { color: tk.muted },
+      axisLabel: { color: tk.muted },
+      splitLine: { lineStyle: { color: tk.splitLine, type: 'dashed' } },
+    },
     series: [
       {
         name: '高异常',
         type: 'bar',
         stack: 'open',
-        barMaxWidth: 44,
-        itemStyle: { color: '#f56c6c' },
+        barMaxWidth: 40,
+        itemStyle: { color: tk.danger },
         data: qualityRows.value.map((r) => Number(r.open_high) || 0),
       },
       {
         name: '中异常',
         type: 'bar',
         stack: 'open',
-        barMaxWidth: 44,
-        itemStyle: { color: '#e6a23c' },
+        barMaxWidth: 40,
+        itemStyle: { color: tk.amber },
         data: qualityRows.value.map((r) => Number(r.open_medium) || 0),
       },
       {
         name: '低异常',
         type: 'bar',
         stack: 'open',
-        barMaxWidth: 44,
-        itemStyle: { color: '#909399' },
+        barMaxWidth: 40,
+        itemStyle: { color: tk.muted, borderRadius: [4, 4, 0, 0] },
         data: qualityRows.value.map((r) => Number(r.open_low) || 0),
       },
     ],
@@ -484,10 +555,15 @@ const renderTrendChart = async () => {
     })
   })
 
+  const tk = getChartTokens()
   trendChart.setOption({
-    title: { text: '指标趋势', left: 'center', top: 0, textStyle: { fontSize: 14 } },
+    color: tk.palette,
+    title: { text: '指标趋势', left: 'center', top: 0, textStyle: { fontSize: 14, color: tk.text } },
     tooltip: {
       trigger: 'axis',
+      backgroundColor: tk.tooltipBg,
+      borderColor: tk.tooltipBorder,
+      textStyle: { color: tk.tooltipText },
       formatter: (params) => {
         const list = Array.isArray(params) ? params : [params]
         if (list.length === 0) return ''
@@ -504,10 +580,23 @@ const renderTrendChart = async () => {
         return lines.join('<br/>')
       },
     },
-    legend: { top: 26 },
+    legend: { top: 26, textStyle: { color: tk.muted } },
     grid: { left: 60, right: 32, top: 68, bottom: 32 },
-    xAxis: { type: 'category', data: xLabels, boundaryGap: false, axisLabel: { interval: 0 } },
-    yAxis: { type: 'value', name: '指标值', scale: true },
+    xAxis: {
+      type: 'category',
+      data: xLabels,
+      boundaryGap: false,
+      axisLine: { lineStyle: { color: tk.axisLine } },
+      axisLabel: { interval: 0, color: tk.muted },
+    },
+    yAxis: {
+      type: 'value',
+      name: '指标值',
+      scale: true,
+      nameTextStyle: { color: tk.muted },
+      axisLabel: { color: tk.muted },
+      splitLine: { lineStyle: { color: tk.splitLine, type: 'dashed' } },
+    },
     series,
   }, true)
   trendChart.resize()
@@ -601,6 +690,19 @@ const handleResize = () => {
   if (trendChart) trendChart.resize()
 }
 
+// 主题切换时重绘已渲染的图表
+watch(currentTheme, async () => {
+  await nextTick()
+  if (activeTab.value === 'workbench') {
+    await renderWbScore()
+    await renderWbRank()
+  } else if (activeTab.value === 'quality') {
+    await renderQualityChart()
+  } else if (activeTab.value === 'trend') {
+    await renderTrendChart()
+  }
+})
+
 // 切换 tab 后让隐藏期间未初始化的图表完成渲染
 watch(activeTab, async (name) => {
   await nextTick()
@@ -638,6 +740,71 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.wb-hero {
+  background: var(--rdg-hero-bg);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: var(--rdg-radius-lg);
+  padding: 20px 24px;
+  margin-bottom: 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+  box-shadow: var(--rdg-shadow-md);
+}
+
+.wb-hero-main h2 {
+  margin: 0 0 6px;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--rdg-hero-text);
+}
+
+.wb-hero-main p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--rdg-hero-muted);
+}
+
+.wb-hero-stats {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.hero-kpi {
+  min-width: 112px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hero-kpi-val {
+  font-size: 22px;
+  font-weight: 700;
+  color: #f8fafc;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.hero-kpi-val.is-teal {
+  color: #5eead4;
+}
+
+.hero-kpi-val.is-amber {
+  color: #fbbf24;
+}
+
+.hero-kpi-label {
+  font-size: 11.5px;
+  color: #b7cede;
+}
+
 .dash-toolbar {
   display: flex;
   align-items: center;
@@ -656,13 +823,18 @@ onBeforeUnmount(() => {
   margin-top: 8px;
 }
 .dash-chart-card {
-  background: #fff;
-  border: 1px solid #ebeef5;
-  border-radius: 6px;
-  padding: 14px 16px;
+  background: var(--rdg-surface-muted);
+  border: 1px solid var(--rdg-border);
+  border-radius: var(--rdg-radius-md);
+  padding: 16px 18px;
   margin-bottom: 16px;
 }
-.dash-chart-card h3 { margin: 0 0 8px; font-size: 15px; color: #303133; }
+.dash-chart-card h3 {
+  margin: 0 0 10px;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--rdg-text);
+}
 .dash-chart-wrap-inner { min-height: 300px; }
 .dash-chart-wrap-inner .dash-chart { height: 300px; }
 .wb-quick {
@@ -670,8 +842,12 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  padding: 10px 14px;
+  background: var(--rdg-surface-muted);
+  border: 1px solid var(--rdg-border-light);
+  border-radius: 8px;
   margin-bottom: 16px;
 }
-.wb-quick-label { color: #909399; font-size: 13px; margin-right: 4px; }
+.wb-quick-label { color: var(--rdg-text-muted); font-size: 12.5px; font-weight: 600; margin-right: 4px; }
 .wb-quick-spacer { flex: 1; }
 </style>

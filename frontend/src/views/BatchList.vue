@@ -138,6 +138,6 @@ onMounted(async () => {
 
 <style scoped>
 .bl-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
-.bl-sub { color: #999; font-size: 13px; margin: 6px 0 0; max-width: 640px; line-height: 1.6; }
+.bl-sub { color: var(--rdg-text-muted); font-size: 13px; margin: 6px 0 0; max-width: 640px; line-height: 1.6; }
 .bl-toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 </style>

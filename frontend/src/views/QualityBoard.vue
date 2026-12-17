@@ -57,14 +57,45 @@
         <el-table-column prop="detected_at" label="检测时间" width="180">
           <template #default="{ row }">{{ formatDate(row.detected_at) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="160">
+        <el-table-column label="操作" width="210">
           <template #default="{ row }">
+            <el-button v-if="row.sample_no && sampleMap[row.sample_no]" link type="success"
+              @click="openBboxPreview(row)">标注预览</el-button>
             <el-button v-if="row.sample_no" link type="primary"
               @click="$router.push({ path: '/lineage', query: { version_id: row.version_id, issue_id: row.issue_id } })">影响分析</el-button>
             <el-button v-if="profile?.status === 'draft' && row.status === 'open'" size="small" @click="$router.push(`/versions/${row.version_id}/publish`)">修复</el-button>
           </template>
         </el-table-column>
       </el-table>
+
+      <el-dialog v-model="previewVisible" :title="`样本标注框预览 · ${previewIssue?.sample_no || ''}`" width="540px">
+        <BboxPreview
+          v-if="previewSample"
+          :sample-no="previewSample.sample_no"
+          :image-path="previewSample.image_path"
+          :label="previewSample.label"
+          :bbox="previewSample.bbox_json"
+          :is-valid="previewSample.is_valid"
+          :title="`版本 ${profile?.current?.version_no || ''} 快照`"
+          :highlight="previewIssue?.status === 'open' ? 'danger' : ''"
+        />
+        <el-alert
+          v-if="previewIssue"
+          :type="previewIssue.status === 'open' ? 'error' : 'info'"
+          show-icon
+          :closable="false"
+          style="margin-top:12px"
+          :title="`异常详情：${previewIssue.detail}（状态：${statuses[previewIssue.status] || previewIssue.status}）`"
+        />
+        <template #footer>
+          <el-button @click="previewVisible = false">关闭</el-button>
+          <el-button
+            v-if="profile?.status === 'draft' && previewIssue?.status === 'open'"
+            type="primary"
+            @click="previewVisible = false; $router.push(`/versions/${previewIssue.version_id}/publish`)"
+          >去修复该样本</el-button>
+        </template>
+      </el-dialog>
 
       <el-dialog v-model="batchVisible" title="批量修复并生成新版本" width="620px">
         <el-alert type="info" :closable="false" show-icon style="margin-bottom:12px"
@@ -103,10 +134,20 @@ import api from '../api'
 import { ElMessage } from '../plugins/services'
 
 import QualitySummary from './QualitySummary.vue'
+import BboxPreview from '../components/BboxPreview.vue'
 
 const profile = ref(null)
 const route = useRoute()
 const issues = ref([])
+const sampleMap = ref({})
+const previewVisible = ref(false)
+const previewIssue = ref(null)
+const previewSample = computed(() => (previewIssue.value ? sampleMap.value[previewIssue.value.sample_no] || null : null))
+
+const openBboxPreview = (row) => {
+  previewIssue.value = row
+  previewVisible.value = true
+}
 const loading = ref(false)
 const checking = ref(false)
 const levels = { high: '高', medium: '中', low: '低' }
@@ -184,13 +225,18 @@ const fetchIssues = async () => {
   loading.value = true
   selectedOpen.value = []
   try {
-    const [summary, list] = await Promise.all([
+    const [summary, list, samplesRes] = await Promise.all([
       api.get(`/versions/${vid}/quality-profile`),
       api.get(`/issues/version/${vid}`),
+      api.get(`/versions/${vid}/samples?page=1&size=200`).catch(() => ({ data: { data: { items: [] } } })),
     ])
     if (id !== requestId) return
     profile.value = summary.data.data
     issues.value = list.data.data || []
+    const items = samplesRes.data?.data?.items || []
+    const map = {}
+    items.forEach((s) => { map[s.sample_no] = s })
+    sampleMap.value = map
   } catch (e) {
     if (id !== requestId) return
     profile.value = null
