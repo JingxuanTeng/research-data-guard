@@ -67,6 +67,7 @@ class SampleRecordOut(BaseModel):
     label: str | None
     # bbox 既可能是对象 {"x":..,"y":..}（种子数据），也可能是数组 [x1,y1,x2,y2]（CSV 导入）
     bbox_json: dict | list | None
+    numeric_value: float | None = None
     is_valid: int
     class Config:
         from_attributes = True

@@ -57,6 +57,7 @@ def diff_versions(
                    k.sample_no, a.label label_a, b.label label_b,
                    a.image_path path_a, b.image_path path_b,
                    CAST(a.bbox_json AS CHAR) bbox_a, CAST(b.bbox_json AS CHAR) bbox_b,
+                   a.numeric_value numeric_a, b.numeric_value numeric_b,
                    a.is_valid valid_a, b.is_valid valid_b
               FROM identifiers k
               LEFT JOIN old_rows a ON a.sample_no = k.sample_no
@@ -65,6 +66,7 @@ def diff_versions(
                 OR NOT (BINARY a.label <=> BINARY b.label)
                 OR NOT (BINARY a.image_path <=> BINARY b.image_path)
                 OR NOT (a.bbox_json <=> b.bbox_json)
+                OR NOT (a.numeric_value <=> b.numeric_value)
                 OR a.is_valid <> b.is_valid
              ORDER BY k.sample_no
         """), {"a": a, "b": b}).mappings().all()
@@ -193,12 +195,12 @@ def export_version_samples(version_id: int, db: Session = Depends(get_db), user:
 
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow(["sample_no", "image_path", "label", "bbox_json", "is_valid"])
+    writer.writerow(["sample_no", "image_path", "label", "bbox_json", "numeric_value", "is_valid"])
     for s in samples:
         writer.writerow([
             s.sample_no, s.image_path or "", s.label or "",
             json.dumps(s.bbox_json, ensure_ascii=False) if s.bbox_json is not None else "",
-            s.is_valid,
+            s.numeric_value, s.is_valid,
         ])
 
     content = "\ufeff" + buf.getvalue()

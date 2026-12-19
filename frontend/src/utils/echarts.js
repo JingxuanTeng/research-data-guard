@@ -34,4 +34,16 @@ echarts.use([
   CanvasRenderer,
 ])
 
-export default echarts
+const axis = {
+  axisLine: { show:false }, axisTick: { show:false },
+  axisLabel: { color:'#627672', margin:12 },
+  splitLine: { lineStyle: { type:'dashed', color:'#e1eae6' } }
+}
+const theme = {
+  color:['#108975','#678cda','#ed9a50','#9476cd','#e07072'],
+  textStyle:{ fontFamily:'Segoe UI, Microsoft YaHei UI, sans-serif', color:'#2a453e' },
+  valueAxis:axis, categoryAxis:{...axis,splitLine:{show:false}},
+  tooltip:{ borderWidth:0, padding:12, confine:true, backgroundColor:'#143932', textStyle:{color:'#fff'} },
+  animationDuration:typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 520
+}
+export default { init: element => echarts.init(element, theme) }

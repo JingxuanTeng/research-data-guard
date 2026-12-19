@@ -1,5 +1,7 @@
 """修复接口"""
 import json
+import re
+from decimal import Decimal
 from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import or_
@@ -20,6 +22,10 @@ router = APIRouter(prefix="/repairs", tags=["数据修复"])
 
 
 def _repair_value(field: str, value: str):
+    if field == "numeric_value":
+        if not re.fullmatch(r"[+-]?(?:[0-9]{1,8}(?:\.[0-9]{1,4})?|\.[0-9]{1,4})", value.strip()):
+            raise HTTPException(status_code=422, detail="数值最多支持 8 位整数和 4 位小数")
+        return Decimal(value.strip())
     if field not in ("sample_no", "image_path", "label", "bbox_json"):
         raise HTTPException(status_code=422, detail="不支持修复该字段")
     if not value.strip():
@@ -77,7 +83,7 @@ def repair_and_create_version(req: RepairRequest, db: Session = Depends(get_db),
             sample_no=s.sample_no,
             image_path=s.image_path,
             label=s.label,
-            bbox_json=s.bbox_json,
+            bbox_json=s.bbox_json, numeric_value=s.numeric_value,
             is_valid=s.is_valid,
         )
         db.add(new_s)
@@ -188,7 +194,7 @@ def batch_repair(req: BatchRepairRequest, db: Session = Depends(get_db), user: S
             new_s = SampleRecord(
                 version_id=new_version.version_id, sample_no=s.sample_no,
                 image_path=s.image_path, label=s.label,
-                bbox_json=s.bbox_json, is_valid=s.is_valid,
+                bbox_json=s.bbox_json, numeric_value=s.numeric_value, is_valid=s.is_valid,
             )
             db.add(new_s)
             db.flush()

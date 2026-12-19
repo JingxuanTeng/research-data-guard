@@ -1,8 +1,15 @@
 <template>
   <div>
     <div class="page-card">
-      <h2>{{ project.name || '项目详情' }}</h2>
-      <p style="color:#999;margin:8px 0">{{ project.description }}</p>
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+        <div>
+          <h2>{{ project.name || '项目详情' }}</h2>
+          <p style="color:#999;margin:8px 0">{{ project.description }}</p>
+        </div>
+        <el-button type="primary" plain @click="$router.push(`/projects/${route.params.id}/permissions`)">
+          权限矩阵
+        </el-button>
+      </div>
     </div>
     <el-row :gutter="16">
       <el-col :span="6">
@@ -19,7 +26,7 @@
       </el-col>
       <el-col :span="6">
         <div class="page-card stat-card">
-          <div class="stat-value" style="color:#f56c6c">{{ stats.openIssues }}</div>
+          <div class="stat-value" :style="{ color: stats.openIssues > 0 ? '#d37827' : undefined }">{{ stats.openIssues }}</div>
           <div class="stat-label">未解决异常</div>
         </div>
       </el-col>
@@ -32,7 +39,10 @@
     </el-row>
 
     <div class="page-card">
-      <h3 style="margin-bottom:16px">数据集列表</h3>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+        <h3>数据集列表</h3>
+        <el-button v-if="canCreate" type="primary" :loading="creating" @click="createDataset">新建数据集</el-button>
+      </div>
       <el-table :data="datasets" stripe>
         <el-table-column prop="dataset_id" label="ID" width="80" />
         <el-table-column prop="name" label="名称" />
@@ -119,6 +129,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
+import { useUserStore } from '../stores/user'
 import api from '../api'
 import { ElMessage, ElMessageBox } from '../plugins/services'
 
@@ -141,15 +152,49 @@ const formatDate = (v) => (v ? String(v).replace('T', ' ').slice(0, 19) : '-')
 const fetchData = async () => {
   const pid = route.params.id
   try {
-    const [pRes, dRes] = await Promise.all([
+    const [pRes, dRes, overview] = await Promise.all([
       api.get(`/projects/${pid}`),
       api.get(`/datasets?project_id=${pid}`),
+      api.get('/stats/project-overview').catch(() => null),
     ])
     project.value = pRes.data.data || {}
     datasets.value = dRes.data.data || []
-    stats.value.datasets = datasets.value.length
+    const summary = overview?.data.data.find(p => String(p.project_id) === String(pid))
+    stats.value = {
+      datasets: datasets.value.length,
+      versions: summary?.version_count ?? '—',
+      openIssues: summary?.open_issue_count ?? '—',
+      experiments: summary?.experiment_count ?? '—'
+    }
   } catch (e) {
     ElMessage.error('加载项目失败')
+  }
+}
+
+const account = useUserStore()
+const creating = ref(false)
+const canCreate = computed(() => {
+  const user = account.userInfo
+  return user && (user.role === 'admin' || user.user_id === project.value.owner_id ||
+    members.value.some(m => m.user_id === user.user_id && ['owner', 'editor'].includes(m.role)))
+})
+const createDataset = async () => {
+  const projectId = Number(route.params.id)
+  const result = await ElMessageBox.prompt('数据集名称', '新建数据集', {
+    confirmButtonText: '创建',
+    cancelButtonText: '取消',
+    inputValidator: value => !!value?.trim() || '请输入数据集名称',
+  }).catch(() => null)
+  if (!result) return
+  creating.value = true
+  try {
+    await api.post('/datasets', { project_id: projectId, name: result.value.trim() })
+    ElMessage.success('数据集已创建')
+    await fetchData()
+  } catch (e) {
+    ElMessage.error(e.apiMessage || '创建数据集失败')
+  } finally {
+    creating.value = false
   }
 }
 

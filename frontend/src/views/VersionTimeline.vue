@@ -128,7 +128,7 @@ const diffDone = ref(false)
 
 const formatDate = (d) => d ? new Date(d).toLocaleString('zh-CN') : '-'
 
-const fields = { label:'标签', path:'图片路径', bbox:'标注框', valid:'有效性' }
+const fields = { label:'标签', path:'图片路径', bbox:'标注框', numeric:'数值', valid:'有效性' }
 const categories = { all:'全部', added:'新增', removed:'删除', changed:'修改' }
 const category = ref('all')
 const search = ref('')

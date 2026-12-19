@@ -53,10 +53,10 @@ header, .score, .checks div { display:flex; align-items:center; flex-wrap:wrap; 
 header, .checks div { justify-content:space-between }
 header { margin-bottom:18px }
 header h2, .score h3 { margin:0 }
-.summary { display:grid; grid-template-columns:auto 1fr; align-items:center; gap:18px 6%; background:#f6f8fe; padding:24px; border-radius:12px; margin-bottom:28px }
+.summary { display:grid; grid-template-columns:auto 1fr; align-items:center; gap:18px 6%; background:#eff8f4; padding:24px; border-radius:12px; margin-bottom:28px }
 .score { gap:18px }
-.ring { width:94px; height:94px; border-radius:50%; background:conic-gradient(#5068d4 var(--rate), #dfe4f4 0); display:grid; place-items:center }
-.ring strong { width:78px; line-height:78px; text-align:center; border-radius:50%; background:white; color:#344baf; font-size:26px }
+.ring { width:94px; height:94px; border-radius:50%; background:conic-gradient(#0b957b var(--rate), #d8ece5 0); display:grid; place-items:center }
+.ring strong { width:78px; line-height:78px; text-align:center; border-radius:50%; background:white; color:#096652; font-size:26px }
 .summary p { margin:6px 0 0; font-size:14px; color:#526077 }
 .checks { display:grid; grid-template-columns:repeat(2,1fr); gap:16px 9%; font-size:14px }
 .checks div { border-bottom:1px solid #dce3f0; padding-bottom:8px }
