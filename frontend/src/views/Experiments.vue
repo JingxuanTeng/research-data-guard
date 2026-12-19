@@ -4,19 +4,22 @@
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
         <div>
           <h2>实验管理</h2>
-          <p class="exp-sub">支持多版本绑定（train / val / test / baseline）与复现信息（超参 JSON、随机种子、运行环境、代码版本）</p>
+          <p class="exp-sub">关联数据版本，记录实验参数与运行环境，对比关键指标。</p>
         </div>
-        <el-button type="primary" @click="openCreate">新建实验</el-button>
+        <div>
+          <el-button @click="$router.push('/experiments/compare')">实验对比</el-button>
+          <el-button type="primary" @click="openCreate">新建实验</el-button>
+        </div>
       </div>
       <el-table :data="experiments" v-loading="loading" stripe>
         <el-table-column prop="experiment_id" label="ID" width="70" />
         <el-table-column prop="name" label="实验名称" min-width="140" show-overflow-tooltip />
         <el-table-column prop="description" label="描述" min-width="160" show-overflow-tooltip />
-        <el-table-column prop="version_id" label="主版本ID" width="100" />
+        <el-table-column prop="version_id" label="主版本 ID" width="100" />
         <el-table-column prop="status" label="状态" width="100">
           <template #default="{ row }">
             <el-tag :type="row.status === 'completed' ? 'success' : row.status === 'running' ? 'warning' : 'danger'">
-              {{ row.status }}
+              {{ ({completed:'已完成', running:'进行中', failed:'失败'})[row.status] || row.status }}
             </el-tag>
           </template>
         </el-table-column>
@@ -87,7 +90,7 @@
             <el-button size="small" @click="form.versions.push({ version_id: null, purpose: 'train' })">
               添加版本绑定
             </el-button>
-            <div class="exp-tip">仅 released 状态的版本可被实验引用；第一个绑定版本作为主版本（experiment.version_id）。</div>
+            <div class="exp-tip">仅 released 状态的版本可被实验引用，第一个绑定版本作为主版本。</div>
           </div>
         </el-form-item>
 
@@ -141,13 +144,13 @@
           </el-descriptions-item>
           <el-descriptions-item label="名称">{{ detail.name }}</el-descriptions-item>
           <el-descriptions-item label="项目ID">{{ detail.project_id }}</el-descriptions-item>
-          <el-descriptions-item label="主版本ID">{{ detail.version_id }}</el-descriptions-item>
+          <el-descriptions-item label="主版本 ID">{{ detail.version_id }}</el-descriptions-item>
           <el-descriptions-item label="创建时间">{{ formatDate(detail.created_at) }}</el-descriptions-item>
           <el-descriptions-item label="描述" :span="2">{{ detail.description || '-' }}</el-descriptions-item>
         </el-descriptions>
 
         <template v-if="detail">
-          <h4 class="exp-detail-title">版本绑定（experiment_version）</h4>
+          <h4 class="exp-detail-title">关联版本</h4>
           <el-table :data="detail.versions || []" size="small" stripe style="margin-bottom:14px">
             <el-table-column prop="version_id" label="版本ID" width="100" />
             <el-table-column label="版本" min-width="180">

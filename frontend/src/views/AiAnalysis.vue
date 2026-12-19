@@ -1,15 +1,14 @@
 <template>
   <div>
-    <div class="page-card">
-      <h2>AI 只读分析与质量诊断</h2>
+    <div class="page-card assistant-page">
+      <h2>AI 智能助手</h2>
       <p style="color:#999;margin-bottom:16px">
-        通过受限只读数据库账号与脱敏视图执行查询，自动拦截非 SELECT 语句及用户凭证表访问。
-        结果按「SQL / 表格 / 图表」三栏展示，并附 AI 结论与建议。
+        用自然语言查询科研数据，或选择版本进行质量诊断。助手仅可读取授权数据。
       </p>
 
       <el-tabs v-model="activeTab">
-        <el-tab-pane label="自然语言查数 (Text-to-SQL)" name="t2s">
-          <div style="margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap">
+        <el-tab-pane label="数据问答" name="t2s">
+          <div class="suggestions">
             <el-button
               v-for="preset in presets"
               :key="preset"
@@ -38,7 +37,7 @@
               @keyup.enter="runTextToSql"
             />
             <el-checkbox v-model="useFallbackOnly">仅本地规则</el-checkbox>
-            <el-button type="primary" :loading="t2sLoading" @click="runTextToSql">执行分析</el-button>
+            <el-button type="primary" :loading="t2sLoading" @click="runTextToSql">开始分析</el-button>
           </div>
 
           <el-alert
@@ -203,7 +202,7 @@ const presets = [
   '对比实验 E1 和 E2 的指标提升幅度',
   '最近七天谁修复最多',
   '哪些数据集长期未质检',
-  '删除所有样本数据',
+
 ]
 
 const versions = ref([])
@@ -289,7 +288,7 @@ const renderChart = async () => {
         smooth: isLine,
         symbolSize: 7,
         barMaxWidth: 40,
-        itemStyle: { color: '#409eff' },
+        itemStyle: { color: '#07816b' },
         data: pairs.map((p) => p.value),
       }],
     }
@@ -398,6 +397,14 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.assistant-page { background:linear-gradient(155deg,#edf9f4,white 45%) }
+.suggestions { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr)); gap:12px; margin-bottom:24px }
+.suggestions .el-button { white-space:normal; text-align:left; line-height:1.65; height:auto; padding:18px; margin:0; border-radius:12px; border-color:#dcebe5; display:flex; flex-direction:column; align-items:stretch; justify-content:flex-start; gap:12px; font-size:14px }
+.suggestions .el-button::before { content:'↗'; display:grid; place-content:center; width:28px; height:28px; background:#e0f6ec; color:#10856c; border-radius:9px; font-size:19px }
+.suggestions .el-button:hover { border-color:var(--green) }
+.suggestions :deep(.el-button span) { justify-content:flex-start }
+@media(max-width:660px){ .suggestions .el-button { flex-direction:row; align-items:center; padding:11px } }
+
 .ai-panel {
   background: #fff;
   border: 1px solid #ebeef5;
@@ -412,15 +419,15 @@ onBeforeUnmount(() => {
   gap: 8px;
   margin-bottom: 8px;
   font-size: 14px;
-  color: #303133;
+  color: #19342e;
 }
-.ai-panel-meta { color: #909399; font-size: 12px; }
+.ai-panel-meta { color: #738681; font-size: 12px; }
 .ai-sql {
   margin: 0;
   padding: 10px 12px;
   background: #f5f7fa;
   border-radius: 4px;
-  color: #303133;
+  color: #19342e;
   font-size: 12px;
   line-height: 1.7;
   white-space: pre-wrap;
@@ -436,7 +443,7 @@ onBeforeUnmount(() => {
   padding: 14px 16px;
   margin-bottom: 8px;
 }
-.ai-conclusion-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: #303133; }
-.ai-conclusion-summary { margin: 0 0 8px; color: #303133; line-height: 1.8; }
+.ai-conclusion-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: #19342e; }
+.ai-conclusion-summary { margin: 0 0 8px; color: #19342e; line-height: 1.8; }
 .ai-conclusion-list { margin: 0; padding-left: 20px; color: #606266; line-height: 1.8; }
 </style>

@@ -1,10 +1,10 @@
 // 导航路由自证脚本：用真实 router 实例（vue-router resolve）校验
-// App.vue 侧边栏 9 项主导航 + 全部保留旧路由都不命中兜底 /:pathMatch(.*)*。
+// App.vue 侧边栏 10 项主导航 + 全部保留旧路由都不命中兜底 /:pathMatch(.*)*。
 //
 // 运行：cd frontend && node scripts/verify_routes.mjs
 // 实现：用 Vite 的 ssrLoadModule 加载 src/router/index.js（Node 无 window →
 //       router 自动退回 createMemoryHistory，不启动真实服务、不写文件）。
-import { readFile } from 'node:fs/promises'
+import { pages, activePage } from '../src/router/navigation.js'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 import { createServer } from 'vite'
@@ -12,9 +12,7 @@ import { createServer } from 'vite'
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '..')
 
-// 1) 从 App.vue 源码读出侧边栏菜单项（el-menu-item index）和 activeMenu 分支
-const appSrc = await readFile(resolve(root, 'src/App.vue'), 'utf-8')
-const menuPaths = [...appSrc.matchAll(/<el-menu-item\s+index="([^"]+)"/g)].map((m) => m[1])
+const menuPaths = pages.map((p) => p.path)
 
 // 2) 加载真实 router 模块并 resolve
 const server = await createServer({
@@ -52,7 +50,7 @@ try {
     return !isCatchAll && !!first
   }
 
-  console.log('== 9 项主导航（来源 App.vue <el-menu-item index>）==')
+  console.log('== 10 项主导航（来源 navigation.js）==')
   let ok = true
   for (const p of menuPaths) ok = check('menu', p) && ok
 
@@ -76,10 +74,7 @@ try {
   console.log(`\n菜单项 ${menuCount} 个；命中兜底 ${catchAllHits} 个；` +
     `兜底路由存在=${unknownFirst?.path === '/:pathMatch(.*)*'}`)
 
-  // 3) activeMenu 高亮归并：从 App.vue 源码中取出 computed 函数体直接求值，逐路径比对
-  const bodyMatch = appSrc.match(/const activeMenu = computed\(\(\) => \{([\s\S]*?)\n\}\)/)
-  if (!bodyMatch) throw new Error('未在 App.vue 中找到 activeMenu computed 函数体')
-  const evalActiveMenu = new Function('route', bodyMatch[1])
+  const evalActiveMenu = ({ path }) => activePage(path)?.path
   const HIGHLIGHT_CASES = [
     ['/dashboard', '/dashboard'],
     ['/projects', '/projects'],
@@ -98,9 +93,9 @@ try {
     ['/lineage', '/lineage'],
     ['/ai', '/ai'],
     ['/system', '/system'],
-    ['/audit', '/system'],
+    ['/audit', '/audit'],
   ]
-  console.log('== activeMenu 高亮归并（求值自 App.vue 源码）==')
+  console.log('== activeMenu 高亮归并（求值自 navigation.js）==')
   let hlOk = true
   for (const [path, expected] of HIGHLIGHT_CASES) {
     const got = evalActiveMenu({ path })
@@ -108,7 +103,7 @@ try {
     if (!pass) hlOk = false
     console.log(`  ${path.padEnd(32)} → ${String(got).padEnd(12)} ${pass ? 'OK' : `FAIL(expected ${expected})`}`)
   }
-  const pass = ok && hlOk && menuCount === 9 && catchAllHits === 0 && unknownFirst?.path === '/:pathMatch(.*)*'
+  const pass = ok && hlOk && menuCount === 10 && catchAllHits === 0 && unknownFirst?.path === '/:pathMatch(.*)*'
   console.log(pass ? '\nROUTE_CHECK: PASS' : '\nROUTE_CHECK: FAIL', '| activeMenu:', hlOk ? 'PASS' : 'FAIL')
   exitCode = pass ? 0 : 1
 } finally {

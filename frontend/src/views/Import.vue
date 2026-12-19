@@ -15,9 +15,9 @@
         :disabled="uploading || creating"
       >
         <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
-        <div class="el-upload__text">拖拽CSV文件到此处或 <em>点击上传</em></div>
+        <div class="el-upload__text">将 CSV 文件拖到这里，或 <em>点击上传</em></div>
         <template #tip>
-          <div class="el-upload__tip">请上传 UTF-8 编码的 CSV 文件，每条数据的列数须与表头一致；错误表头返回422不入库，同一文件（校验和相同）重复上传返回409并指向原批次</div>
+          <div class="el-upload__tip">请使用 UTF-8 编码，各行列数需与表头一致。重复上传同一文件时可查看原批次。</div>
         </template>
       </el-upload>
       <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">

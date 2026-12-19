@@ -24,14 +24,14 @@
         </el-table-column>
         <el-table-column prop="diff" label="差值" width="120">
           <template #default="{ row }">
-            <span :style="{color: row.diff > 0 ? '#67c23a' : '#f56c6c'}">
+            <span :style="{color: row.diff > 0 ? '#567ae1' : '#df6560'}">
               {{ row.diff > 0 ? '+' : '' }}{{ row.diff.toFixed(4) }}
             </span>
           </template>
         </el-table-column>
         <el-table-column prop="pct_change" label="变化%">
           <template #default="{ row }">
-            <span :style="{color: row.pct_change > 0 ? '#67c23a' : '#f56c6c'}">
+            <span :style="{color: row.pct_change > 0 ? '#567ae1' : '#df6560'}">
               {{ row.pct_change > 0 ? '+' : '' }}{{ row.pct_change?.toFixed(2) }}%
             </span>
           </template>
@@ -44,7 +44,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, nextTick } from 'vue'
+import { ref, onMounted, nextTick, onBeforeUnmount } from 'vue'
 import api from '../api'
 import { ElMessage } from '../plugins/services'
 import echarts from '../utils/echarts'
@@ -94,13 +94,21 @@ const renderChart = () => {
     tooltip: { trigger: 'axis' },
     legend: { data: ['实验A', '实验B'], bottom: 0 },
     xAxis: { type: 'category', data: valMetrics.map(r => r.metric_name) },
-    yAxis: { type: 'value', min: 0.7, max: 0.9 },
+    yAxis: { type: 'value', scale: true },
     series: [
-      { name: '实验A', type: 'bar', data: valMetrics.map(r => r.value_a), itemStyle: { color: '#409eff' } },
-      { name: '实验B', type: 'bar', data: valMetrics.map(r => r.value_b), itemStyle: { color: '#67c23a' } },
+      { name: '实验A', type: 'bar', data: valMetrics.map(r => r.value_a), itemStyle: { color: '#07816b' } },
+      { name: '实验B', type: 'bar', data: valMetrics.map(r => r.value_b), itemStyle: { color: '#567ae1' } },
     ],
   })
 }
 
-onMounted(fetchExperiments)
+const resize = () => chart?.resize()
+onMounted(() => {
+  fetchExperiments()
+  window.addEventListener('resize',resize)
+})
+onBeforeUnmount(() => {
+  chart?.dispose()
+  window.removeEventListener('resize',resize)
+})
 </script>

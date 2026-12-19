@@ -4,8 +4,7 @@
     <div class="page-card">
       <h2>数据血缘追踪</h2>
       <p class="ln-sub">
-        版本级：输入版本ID（或从质检看板带 <code>version_id</code>/<code>issue_id</code> 跳转），追踪最多 32 层后续版本及其引用实验。
-        样本级：输入样本编号（如 S003），查看其出现过的版本链与受影响实验结果。
+        输入版本 ID，查看后续版本和引用这些数据的实验。
       </p>
       <div class="ln-toolbar">
         <el-input v-model="versionId" :disabled="loading" @input="clearSelection" placeholder="版本ID (如 1)" type="number" style="width:200px" />
@@ -66,8 +65,7 @@
         <div>
           <h3>样本级异常影响追踪</h3>
           <p class="ln-sub">
-            调用 <code>GET /api/v1/lineage/sample/{sample_no}?filter=</code>：版本链由递归 CTE 上下行（depth≤6），
-            事实来自视图 <code>v_impact_sample</code>（实验引用 / 异常状态 / 修复去向 / 风险与建议）。
+            输入样本编号，追踪样本在哪些版本中出现、如何修复，以及哪些实验需要复核。
           </p>
         </div>
         <div class="ln-toolbar">
@@ -97,7 +95,7 @@
           <el-descriptions-item label="图片路径" :span="3">{{ sampleResult.sample?.image_path || '-' }}</el-descriptions-item>
         </el-descriptions>
 
-        <h4 class="ln-section-title">版本链（parent_version_id 上下行，depth ≤ 6）</h4>
+        <h4 class="ln-section-title">样本版本链</h4>
         <el-table :data="sampleResult.versions || []" size="small" stripe style="margin-bottom:16px">
           <el-table-column prop="version_id" label="版本ID" width="90" />
           <el-table-column prop="version_no" label="版本号" width="110" />
@@ -235,7 +233,7 @@ const renderChart = () => {
     name: n.label,
     symbolSize: n.depth === 0 ? 60 : 40,
     itemStyle: {
-      color: n.sample_state === 'same' ? '#dd8029' : n.node_type === 'version' ? '#5269cd' : '#20997f'
+      color: n.sample_state === 'same' ? '#dd8029' : n.node_type === 'version' ? '#4d79cc' : '#20997f'
     },
   }))
 
@@ -349,7 +347,7 @@ onBeforeUnmount(() => {
 .ln-section-title { margin: 0 0 8px; font-size: 14px; color: #303133; }
 .ln-count { font-weight: 400; font-size: 12px; color: #909399; margin-left: 8px; }
 .metrics { display:flex; align-items:center; gap:24px; flex-wrap:wrap; font-size:14px; color:#526077 }
-.metrics b { margin-left:6px; font-size:22px; color:#374790 }
+.metrics b { margin-left:6px; font-size:22px; color:#07816b }
 .explain { line-height:1.7; color:#7b451b; background:#fff6ea; padding:12px; border-radius:6px }
 .metrics, .explain { margin-bottom:16px }
 </style>

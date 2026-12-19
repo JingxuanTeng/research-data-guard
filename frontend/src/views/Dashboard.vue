@@ -1,28 +1,28 @@
 <template>
   <div>
     <div class="page-card">
-      <h2>数据工作台</h2>
+      <div class="dash-top">
+        <h2>数据工作台</h2>
+        <div>
+          <el-button :loading="wbLoading" @click="fetchWorkbench">刷新概览</el-button>
+          <el-button type="primary" @click="$router.push('/quality')">质量报告</el-button>
+        </div>
+      </div>
 
       <el-tabs v-model="activeTab" style="margin-top:8px">
         <!-- ==================== 工作台（新增：/stats/workbench） ==================== -->
-        <el-tab-pane label="工作台" name="workbench">
-          <div class="wb-quick">
-            <span class="wb-quick-label">快捷入口</span>
-            <el-button
-              v-for="q in quickLinks"
-              :key="q.path"
-              size="small"
-              plain
-              @click="$router.push(q.path)"
-            >{{ q.label }}</el-button>
-            <span class="wb-quick-spacer"></span>
-            <el-button type="primary" size="small" :loading="wbLoading" @click="fetchWorkbench">刷新</el-button>
+        <el-tab-pane label="治理概览" name="workbench">
+          <div class="today">
+            <div v-for="[title,value] in [['数据集',datasets.length],['数据版本',wb.score_trend.length],['存在异常的版本',wb.anomaly_ranking.length],['未解决异常',wb.anomaly_ranking.reduce((n,r)=>n+r.open_count,0)]]" :key="title">
+              <span>{{ title }}</span><b>{{wbLoading ? '—' : value}}</b>
+            </div>
           </div>
 
           <el-row :gutter="16">
             <el-col :span="14">
               <div class="dash-chart-card">
-                <h3>治理总分趋势（各版本当前质量分）</h3>
+                <h3>各版本质量分</h3>
+                <p class="chart-note">未评分版本按 100 分显示</p>
                 <div v-loading="wbLoading" class="dash-chart-wrap-inner">
                   <div v-show="wb.score_trend.length > 0" ref="wbScoreRef" class="dash-chart"></div>
                   <el-empty
@@ -35,12 +35,17 @@
             </el-col>
             <el-col :span="10">
               <div class="dash-chart-card">
-                <h3>异常率排名（open 异常率最高版本）</h3>
+                <h3>未解决异常率排名</h3>
+                <p class="chart-note">仅统计仍有未解决异常的版本</p>
                 <div v-loading="wbLoading" class="dash-chart-wrap-inner">
-                  <div v-show="wb.anomaly_ranking.length > 0" ref="wbRankRef" class="dash-chart"></div>
+                  <div v-show="wb.anomaly_ranking.length > 0" ref="wbRankRef" class="dash-chart" :class="{compact:wb.anomaly_ranking.length===1}"></div>
+                  <router-link v-if="wb.anomaly_ranking.length===1" class="inspect" :to="'/versions/'+wb.anomaly_ranking[0].version_id+'/issues'">
+                    <span>{{wb.anomaly_ranking[0].version_no}} 有 {{wb.anomaly_ranking[0].open_count}} 条待处理异常</span>
+                    <b>查看明细 →</b>
+                  </router-link>
                   <el-empty
                     v-if="!wbLoading && wb.anomaly_ranking.length === 0"
-                    description="当前没有 open 异常，异常率排名为空"
+                    description="所有版本的异常均已处理"
                     :image-size="60"
                   />
                 </div>
@@ -49,7 +54,7 @@
           </el-row>
 
           <div class="dash-chart-card">
-            <h3>最近质检（quality_check_run 最新 20 次）</h3>
+            <h3>最近质检</h3>
             <el-table :data="wb.recent_runs" v-loading="wbLoading" stripe size="small">
               <el-table-column prop="run_id" label="运行ID" width="90" />
               <el-table-column prop="dataset_id" label="数据集ID" width="100" />
@@ -58,7 +63,7 @@
                 <template #default="{ row }">{{ formatScore(row.score) }}</template>
               </el-table-column>
               <el-table-column prop="sample_total" label="样本数" width="100" align="right" />
-              <el-table-column prop="issue_count" label="open异常" width="110" align="right" />
+              <el-table-column prop="issue_count" label="未解决异常" width="110" align="right" />
               <el-table-column prop="triggered_by" label="触发方式" width="120">
                 <template #default="{ row }">
                   <el-tag :type="row.triggered_by === 'auto' ? 'warning' : 'info'" size="small" effect="plain">
@@ -171,7 +176,7 @@
             <el-table-column prop="experiment_count" label="实验数" width="90" align="right" />
             <el-table-column prop="open_issue_count" label="未关闭异常" width="120" align="right">
               <template #default="{ row }">
-                <span :style="{ color: row.open_issue_count > 0 ? '#f56c6c' : '#67c23a' }">
+                <span :style="{ color: row.open_issue_count > 0 ? '#df6560' : '#169e80' }">
                   {{ row.open_issue_count }}
                 </span>
               </template>
@@ -191,18 +196,6 @@ import echarts from '../utils/echarts'
 
 /** 当前激活的 tab（workbench / quality / trend / project） */
 const activeTab = ref('workbench')
-
-/** 快捷入口（9 导航核心页） */
-const quickLinks = [
-  { label: '质量体检报告', path: '/quality' },
-  { label: '项目管理', path: '/projects' },
-  { label: '数据资产', path: '/datasets' },
-  { label: '版本时间线', path: '/datasets' },
-  { label: '实验管理', path: '/experiments' },
-  { label: '数据血缘', path: '/lineage' },
-  { label: 'AI智能助手', path: '/ai' },
-  { label: '系统管理', path: '/system' },
-]
 
 // ---------------- 工作台（/stats/workbench） ----------------
 const wb = ref({ anomaly_ranking: [], score_trend: [], recent_runs: [] })
@@ -283,22 +276,28 @@ const renderWbScore = async () => {
       trigger: 'axis',
       valueFormatter: (v) => (v === null || v === undefined ? '-' : `${Number(v).toFixed(2)} 分`),
     },
-    grid: { left: 56, right: 24, top: 30, bottom: 56 },
+    grid: { left: 42, right: 48, top: 30, bottom: 44 },
     xAxis: {
       type: 'category',
       boundaryGap: false,
-      data: rows.map((r) => `${r.dataset_name}/${r.version_no}`),
-      axisLabel: { interval: 0, rotate: rows.length > 5 ? 25 : 0, fontSize: 11 },
+      data: rows.map((r) => `${r.dataset_name} / ${r.version_no}`),
+      axisLabel: {
+        formatter: (_, i) => rows[i].version_no,
+        hideOverlap:true, fontSize:12,
+      },
     },
-    yAxis: { type: 'value', name: '质量分', min: 0, max: 100 },
+    yAxis: { type: 'value', min: 0, max: 100 },
     series: [{
       name: '当前质量分',
       type: 'line',
       smooth: true,
       symbolSize: 8,
-      lineStyle: { color: '#409eff', width: 2 },
-      itemStyle: { color: '#409eff' },
-      areaStyle: { color: 'rgba(64,158,255,0.12)' },
+      lineStyle: { color: '#07816b', width: 3 },
+      itemStyle: { color: '#07816b' },
+      areaStyle: { color: {
+        type:'linear', x:0, y:0, x2:0, y2:1,
+        colorStops:[{ offset:0, color:'#64d9b97a' },{ offset:1, color:'#64d9b903' }]
+      }},
       data: rows.map((r) => Number(r.current_score ?? 0)),
     }],
   }, true)
@@ -320,21 +319,22 @@ const renderWbRank = async () => {
       formatter: (params) => {
         const p = Array.isArray(params) ? params[0] : params
         const row = items[p.dataIndex] || {}
-        return `${row.dataset_name}/${row.version_no}<br/>异常率：${Number(row.issue_rate_pct || 0).toFixed(2)}%<br/>open 异常：${row.open_count}`
+        return `${row.dataset_name}/${row.version_no}<br/>异常率：${Number(row.issue_rate_pct || 0).toFixed(2)}%<br/>未解决异常：${row.open_count}`
       },
     },
-    grid: { left: 10, right: 40, top: 16, bottom: 24, containLabel: true },
-    xAxis: { type: 'value', name: '%', max: (v) => Math.min(100, Math.ceil(v.max) + 5) },
+    grid: { left: 10, right: 55, top: 16, bottom: 24, containLabel: true },
+    xAxis: { type: 'value', max: 100, axisLabel:{ formatter: '{value}%' } },
     yAxis: {
       type: 'category',
-      data: items.map((r) => `${r.dataset_name}/${r.version_no}`),
+      data: items.map((r) => `${r.dataset_name} · ${r.version_no}`),
       axisLabel: { fontSize: 11, width: 120, overflow: 'truncate' },
     },
     series: [{
       name: '异常率',
       type: 'bar',
-      barMaxWidth: 22,
-      itemStyle: { color: '#f56c6c' },
+      barMaxWidth: 18,
+      showBackground: true, backgroundStyle:{color:'#f1f6f4',borderRadius:8},
+      itemStyle: { color: '#ec9b52', borderRadius:8 },
       label: { show: true, position: 'right', formatter: (p) => `${Number(p.value).toFixed(1)}%` },
       data: items.map((r) => Number(r.issue_rate_pct || 0)),
     }],
@@ -378,7 +378,7 @@ const renderQualityChart = async () => {
   }
   const categories = qualityRows.value.map((r) => r.version_no)
   qualityChart.setOption({
-    title: { text: '各版本 Open 异常分布', left: 'center', top: 0, textStyle: { fontSize: 14 } },
+    title: { text: '各版本未解决异常分布', left: 'center', top: 0, textStyle: { fontSize: 14 } },
     tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
     legend: { data: ['高异常', '中异常', '低异常'], top: 26 },
     grid: { left: 60, right: 24, top: 68, bottom: 32 },
@@ -394,7 +394,7 @@ const renderQualityChart = async () => {
         type: 'bar',
         stack: 'open',
         barMaxWidth: 44,
-        itemStyle: { color: '#f56c6c' },
+        itemStyle: { color: '#df6560' },
         data: qualityRows.value.map((r) => Number(r.open_high) || 0),
       },
       {
@@ -402,7 +402,7 @@ const renderQualityChart = async () => {
         type: 'bar',
         stack: 'open',
         barMaxWidth: 44,
-        itemStyle: { color: '#e6a23c' },
+        itemStyle: { color: '#de8b31' },
         data: qualityRows.value.map((r) => Number(r.open_medium) || 0),
       },
       {
@@ -410,7 +410,7 @@ const renderQualityChart = async () => {
         type: 'bar',
         stack: 'open',
         barMaxWidth: 44,
-        itemStyle: { color: '#909399' },
+        itemStyle: { color: '#738681' },
         data: qualityRows.value.map((r) => Number(r.open_low) || 0),
       },
     ],
@@ -620,11 +620,7 @@ watch(activeTab, async (name) => {
 
 onMounted(async () => {
   window.addEventListener('resize', handleResize)
-  await fetchDatasets()
-  await fetchWorkbench()
-  await fetchQuality()
-  await fetchProjectOverview()
-  await loadMetricNames()
+  await Promise.all([fetchDatasets(), fetchWorkbench(), fetchQuality(), fetchProjectOverview(), loadMetricNames()])
   await fetchMetricTrend()
 })
 
@@ -662,16 +658,25 @@ onBeforeUnmount(() => {
   padding: 14px 16px;
   margin-bottom: 16px;
 }
-.dash-chart-card h3 { margin: 0 0 8px; font-size: 15px; color: #303133; }
-.dash-chart-wrap-inner { min-height: 300px; }
-.dash-chart-wrap-inner .dash-chart { height: 300px; }
-.wb-quick {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-bottom: 16px;
+.dash-chart-card h3 { margin: 0 0 8px; font-size: 15px; color: #19342e; }
+.chart-note { font-size:12px; color:var(--muted); margin:-5px 3px 0 }
+.dash-chart-wrap-inner { min-height:244px; }
+.dash-chart-wrap-inner .dash-chart { height:244px }
+.dash-chart-wrap-inner .compact { height:162px }
+.inspect { display:flex; align-items:center; justify-content:space-between; padding:16px; border-radius:10px; background:#f1f8f5; gap:6px; font-size:13px }
+.inspect b { color:var(--green); white-space:nowrap }
+.inspect:hover { background:#e5f6ee }
+.dash-top { display:flex; align-items:center; justify-content:space-between; gap:14px }
+.today { display:grid; grid-template-columns:repeat(4,1fr); padding:22px 0; border-radius:14px; background:#eef8f4; margin-bottom:20px }
+.today div { padding:0 24px; display:grid; gap:4px; color:#536861 }
+.today div+div { border-left:1px solid #d9eae3 }
+.today b { font-size:28px; color:#0a6553; font-weight:600 }
+.today div:last-child b { color:#be702b }
+.dash-chart-card h3 { font-size:16px; padding:5px 3px 10px }
+@media(max-width:640px) {
+ .today { grid-template-columns:repeat(2,1fr); gap:12px 0 }
+ .today div { padding:0 13px }
+ .dash-toolbar { flex-wrap:wrap }
+ .dash-top h2 { font-size:18px }
 }
-.wb-quick-label { color: #909399; font-size: 13px; margin-right: 4px; }
-.wb-quick-spacer { flex: 1; }
 </style>

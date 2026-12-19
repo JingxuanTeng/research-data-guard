@@ -78,6 +78,7 @@
               <el-option label="label（标签）" value="label" />
               <el-option label="image_path（图片路径）" value="image_path" />
               <el-option label="bbox_json（标注框）" value="bbox_json" />
+              <el-option label="数值（numeric_value）" value="numeric_value" />
             </el-select>
           </el-form-item>
           <el-form-item label="新值">
@@ -130,7 +131,7 @@ const suggestVersionNo = () => {
 }
 
 const openBatchRepair = () => {
-  batchForm.value = { new_version_no: '', field_name: 'label', new_value: '', repair_detail: '' }
+  batchForm.value = { new_version_no: '', field_name: selectedOpen.value.every(i => i.detail?.startsWith('numeric_value=')) ? 'numeric_value' : 'label', new_value: '', repair_detail: '' }
   suggestVersionNo()
   batchVisible.value = true
 }

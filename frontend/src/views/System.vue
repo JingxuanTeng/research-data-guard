@@ -4,7 +4,7 @@
       <div class="sys-header">
         <div>
           <h2>系统管理</h2>
-          <p class="sys-sub">用户列表 · 四组量化实验记录 · 审计日志入口</p>
+          <p class="sys-sub">查看成员权限、实验记录与平台操作历史。</p>
         </div>
         <div class="sys-toolbar">
           <el-button type="primary" @click="$router.push('/audit')">进入审计日志</el-button>
@@ -16,7 +16,7 @@
         type="info"
         show-icon
         :closable="false"
-        title="系统管理员 admin 对所有项目操作全放行；普通账号按项目内角色（viewer < reviewer < editor < owner）校验，越权返回 403。"
+        title="系统管理员可管理所有项目。普通用户的操作权限由所在项目的角色决定。"
       />
     </div>
 

@@ -76,6 +76,9 @@ def start():
     for number in range(1, 12):
         script, = (ROOT / "backend" / "sql").glob(f"{number:02}_*.sql")
         subprocess.run(cli, input=script.read_bytes(), stdout=subprocess.DEVNULL, check=True)
+    for name in ("13_sprint_enhance.sql", "14_sprint_seed.sql"):
+        script = ROOT / "backend" / "sql" / name
+        subprocess.run(cli, input=script.read_bytes(), stdout=subprocess.DEVNULL, check=True)
     lines = []
     with connect("root", password) as connection, connection.cursor() as cursor:
         for key, user in (("DATABASE_URL", "rdg_app"), ("READONLY_DATABASE_URL", "rdg_ai_ro")):

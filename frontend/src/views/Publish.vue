@@ -74,6 +74,7 @@
             <el-option label="sample_no" value="sample_no" />
             <el-option label="image_path" value="image_path" />
             <el-option label="bbox_json" value="bbox_json" />
+            <el-option label="数值（numeric_value）" value="numeric_value" />
           </el-select>
         </el-form-item>
         <el-form-item label="新值">
@@ -147,7 +148,7 @@ const openRepairDialog = (issue) => {
     issue_id: issue.issue_id,
     new_version_no: '',
     sample_no: issue.sample_no,
-    field_name: 'label',
+    field_name: issue.detail?.startsWith('numeric_value=') ? 'numeric_value' : 'label',
     new_value: '',
     repair_detail: '',
   }

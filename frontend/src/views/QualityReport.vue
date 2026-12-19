@@ -4,7 +4,7 @@
       <div class="qr-header">
         <div>
           <h2>质量体检报告</h2>
-          <p class="qr-sub">版本级质量总分（fn_quality_score 单一口径）+ 八类规则雷达 + 治理前后对比 + 异常明细 + AI 治理建议</p>
+          <p class="qr-sub">查看版本评分、规则命中情况和待处理的异常。</p>
         </div>
         <div class="qr-toolbar">
           <el-select v-model="datasetId" placeholder="选择数据集" style="width:200px" @change="onDatasetChange">
@@ -14,14 +14,14 @@
             <el-option
               v-for="v in versions"
               :key="v.version_id"
-              :label="`${v.version_no}（${v.status}）`"
+              :label="`${v.version_no}（${versionLabel(v.status)}）`"
               :value="v.version_id"
             />
           </el-select>
           <el-button type="primary" :loading="loading" @click="reloadAll">刷新</el-button>
           <el-button :loading="checking" :disabled="!canRunCheck" @click="runCheck">重新质检</el-button>
           <el-button type="success" :loading="aiLoading" :disabled="!versionId" @click="generateAi">
-            生成AI建议
+            生成 AI 建议
           </el-button>
         </div>
       </div>
@@ -32,7 +32,7 @@
         show-icon
         :closable="false"
         style="margin-bottom:12px"
-        :title="`当前选中版本 ${selectedVersion.version_no} 为 ${selectedVersion.status} 状态：质检仅对 draft 版本开放（已发布/归档版本的异常快照受防篡改触发器保护）。如需修正，请走「修复 → 新 draft 版本 → 复检 → 重新发布」。`"
+        :title="`版本 ${selectedVersion.version_no} 已锁定。如需修改，请在新草稿中修复并重新质检。`"
       />
 
       <el-empty v-if="!datasets.length && !loading" description="暂无可体检的数据集" :image-size="80" />
@@ -53,14 +53,14 @@
           </el-col>
           <el-col :span="6">
             <div class="qr-stat">
-              <div class="qr-stat-value" style="color:#e6a23c">{{ scoreInfo.distinct_issue_samples ?? '-' }}</div>
-              <div class="qr-stat-label">异常样本数（去重）</div>
+              <div class="qr-stat-value" style="color:#de8b31">{{ scoreInfo.distinct_issue_samples ?? '-' }}</div>
+              <div class="qr-stat-label">异常样本数</div>
             </div>
           </el-col>
           <el-col :span="6">
             <div class="qr-stat">
-              <div class="qr-stat-value" style="color:#f56c6c">{{ scoreInfo.issue_count ?? '-' }}</div>
-              <div class="qr-stat-label">未解决异常条数</div>
+              <div class="qr-stat-value" style="color:#df6560">{{ scoreInfo.issue_count ?? '-' }}</div>
+              <div class="qr-stat-label">待处理异常</div>
             </div>
           </el-col>
         </el-row>
@@ -68,20 +68,20 @@
         <el-row :gutter="16">
           <el-col :span="10">
             <div class="qr-chart-card">
-              <h3>质量总分仪表盘</h3>
+              <h3>版本质量分</h3>
               <div ref="gaugeRef" class="qr-chart qr-chart-gauge"></div>
             </div>
           </el-col>
           <el-col :span="14">
             <div class="qr-chart-card">
-              <h3>八类规则命中雷达 <span class="qr-hint">（最近一次质检运行 rule_breakdown；未命中/未配置规则计 0）</span></h3>
+              <h3>规则命中分布 <span class="qr-hint">{{latestBreakdown ? "最近一次质检" : "暂无质检记录"}}</span></h3>
               <div ref="radarRef" class="qr-chart"></div>
             </div>
           </el-col>
         </el-row>
 
         <div class="qr-chart-card">
-          <h3>治理前后对比（同数据集各版本当前质量分）</h3>
+          <h3>版本质量对比 <span class="qr-hint">未评分版本按 100 分显示</span></h3>
           <div v-loading="trendLoading" class="qr-chart-wrap">
             <div v-show="trendRows.length > 0" ref="trendRef" class="qr-chart"></div>
             <el-empty v-if="!trendLoading && trendRows.length === 0" description="暂无版本质量分记录" :image-size="60" />
@@ -103,12 +103,12 @@
             </ul>
             <div v-else class="qr-empty-tip">当前版本暂无额外建议。</div>
           </div>
-          <div v-else class="qr-empty-tip">点击右上角「生成AI建议」，基于该版本的标签分布与质检汇总生成处置建议。</div>
+          <div v-else class="qr-empty-tip">点击右上角「生成 AI 建议」，基于该版本的标签分布与质检汇总生成处置建议。</div>
         </div>
 
         <div class="page-card qr-block">
           <div class="qr-block-head">
-            <h3>异常明细（open + 已处置）</h3>
+            <h3>全部异常</h3>
             <span class="qr-count">共 {{ issues.length }} 条</span>
           </div>
           <el-table :data="issues" v-loading="loading" stripe>
@@ -116,12 +116,12 @@
             <el-table-column prop="sample_no" label="样本编号" width="130" />
             <el-table-column prop="severity" label="严重度" width="100">
               <template #default="{ row }">
-                <el-tag :type="severityTag(row.severity)" size="small">{{ row.severity }}</el-tag>
+                <el-tag :type="severityTag(row.severity)" size="small">{{ ({high:'高', medium:'中', low:'低'})[row.severity] || row.severity }}</el-tag>
               </template>
             </el-table-column>
             <el-table-column prop="status" label="状态" width="110">
               <template #default="{ row }">
-                <el-tag :type="statusTag(row.status)" size="small" effect="plain">{{ row.status }}</el-tag>
+                <el-tag :type="statusTag(row.status)" size="small" effect="plain">{{ ({open:'待处理', repaired:'已修复', waived:'已豁免'})[row.status] || row.status }}</el-tag>
               </template>
             </el-table-column>
             <el-table-column prop="detail" label="异常详情" min-width="260" show-overflow-tooltip />
@@ -181,15 +181,16 @@ let trendChart = null
 
 const formatDate = (d) => (d ? new Date(d).toLocaleString('zh-CN') : '-')
 const formatScore = (v) => (v === null || v === undefined ? '-' : Number(v).toFixed(2))
+const versionLabel = status => ({draft:'草稿',released:'已发布',archived:'已归档'})[status] || status
 const severityTag = (s) => (s === 'high' ? 'danger' : s === 'medium' ? 'warning' : 'info')
 const statusTag = (s) => (s === 'open' ? 'danger' : s === 'repaired' ? 'success' : 'info')
 
 const scoreColor = computed(() => {
   const n = Number(scoreInfo.value.score)
-  if (!Number.isFinite(n)) return '#303133'
-  if (n >= 95) return '#67c23a'
-  if (n >= 80) return '#e6a23c'
-  return '#f56c6c'
+  if (!Number.isFinite(n)) return '#19342e'
+  if (n >= 95) return '#169e80'
+  if (n >= 80) return '#de8b31'
+  return '#df6560'
 })
 
 /** 当前选中的版本对象（用于判断状态是否允许质检） */
@@ -211,7 +212,10 @@ const latestBreakdown = computed(() => {
   const rows = versionScoreRows.value.filter((r) => r.run_id !== null && r.run_id !== undefined)
   if (rows.length === 0) return null
   const sorted = rows.slice().sort((a, b) => Number(b.run_id) - Number(a.run_id))
-  const bd = sorted[0].rule_breakdown
+  let bd = sorted[0].rule_breakdown
+  if (typeof bd === 'string') {
+    try { bd = JSON.parse(bd) } catch { return null }
+  }
   return bd && typeof bd === 'object' ? bd : null
 })
 
@@ -255,6 +259,7 @@ const fetchVersions = async () => {
 }
 
 const loadVersionDetail = async () => {
+  aiResult.value = null
   if (!versionId.value) {
     scoreInfo.value = { score: null, sample_total: null, distinct_issue_samples: null, issue_count: null }
     issues.value = []
@@ -335,16 +340,16 @@ const renderGauge = async () => {
       max: 100,
       splitNumber: 5,
       radius: '88%',
-      progress: { show: true, width: 16, itemStyle: { color: scoreColor.value } },
-      axisLine: { lineStyle: { width: 16, color: [[1, '#ebeef5']] } },
+      progress: { roundCap:true, show: true, width: 16, itemStyle: { color: scoreColor.value } },
+      axisLine: { roundCap:true, lineStyle: { width: 16, color: [[1, '#e9f1ee']] } },
       axisTick: { show: false },
-      splitLine: { length: 10, lineStyle: { color: '#c0c4cc' } },
-      axisLabel: { distance: 18, fontSize: 10, color: '#909399' },
+      splitLine: { show:false },
+      axisLabel: { distance: 18, fontSize: 10, color: '#738681' },
       pointer: { show: false },
       title: { offsetCenter: [0, '34%'], fontSize: 13, color: '#606266' },
       detail: {
         valueAnimation: true,
-        fontSize: 28,
+        fontSize: 38, fontWeight:600, color:'#163c34',
         offsetCenter: [0, '0%'],
         formatter: scoreInfo.value.score === null || scoreInfo.value.score === undefined ? '-' : '{value}',
       },
@@ -364,18 +369,20 @@ const renderRadar = async () => {
   radarChart.setOption({
     tooltip: { trigger: 'item' },
     radar: {
-      radius: '64%',
+      radius: '60%',
+      axisLine: {lineStyle:{color:'#cde0da'}},
+      splitLine: {lineStyle:{color:'#d3e6df'}},
       indicator: RULE_TYPES.map((r) => ({ name: r.label, max: maxVal })),
       axisName: { color: '#606266', fontSize: 11 },
-      splitArea: { areaStyle: { color: ['#fafafa', '#fff'] } },
+      splitArea: { areaStyle: { color: ['#ecf8f3', '#f8fcfa'] } },
     },
     series: [{
       name: '规则命中异常数',
       type: 'radar',
       symbolSize: 5,
-      areaStyle: { opacity: 0.28, color: '#409eff' },
-      lineStyle: { color: '#409eff', width: 2 },
-      itemStyle: { color: '#409eff' },
+      areaStyle: { opacity: 0.28, color: '#07816b' },
+      lineStyle: { color: '#07816b', width: 2 },
+      itemStyle: { color: '#07816b' },
       data: [{ value: values, name: '命中异常数' }],
     }],
   }, true)
@@ -394,8 +401,8 @@ const renderTrend = async () => {
     const key = r.version_id
     if (!seen.has(key)) {
       seen.set(key, {
-        label: `${r.version_no}（${r.version_status}）`,
-        score: Number(r.current_score ?? 0),
+        label: `${r.version_no}（${versionLabel(r.version_status)}）`,
+        score: r.current_score == null ? null : Number(r.current_score),
       })
     }
   })
@@ -409,12 +416,13 @@ const renderTrend = async () => {
     series: [{
       name: '质量分',
       type: 'bar',
-      barMaxWidth: 46,
+      barMaxWidth: 52,
+      itemStyle: {borderRadius:[7,7,0,0]},
       data: items.map((i) => ({
         value: i.score,
-        itemStyle: { color: i.score >= 95 ? '#67c23a' : i.score >= 80 ? '#e6a23c' : '#f56c6c' },
+        itemStyle: { color: i.score >= 95 ? '#169e80' : i.score >= 80 ? '#de8b31' : '#df6560' },
       })),
-      label: { show: true, position: 'top', formatter: (p) => Number(p.value).toFixed(1) },
+      label: { show: true, position: 'top', formatter: (p) => p.value == null ? "未评分" : Number(p.value).toFixed(1) },
     }],
   }, true)
   trendChart.resize()
@@ -445,7 +453,7 @@ const generateAi = async () => {
     aiResult.value = res.data.data || null
     ElMessage.success('AI 治理建议已生成')
   } catch (e) {
-    ElMessage.error(e.apiMessage || '生成AI建议失败')
+    ElMessage.error(e.apiMessage || '生成 AI 建议失败')
   } finally {
     aiLoading.value = false
   }
@@ -488,8 +496,8 @@ onBeforeUnmount(() => {
   text-align: center;
   margin-bottom: 16px;
 }
-.qr-stat-value { font-size: 26px; font-weight: 600; color: #303133; }
-.qr-stat-label { margin-top: 6px; color: #909399; font-size: 13px; }
+.qr-stat-value { font-size: 26px; font-weight: 600; color: #19342e; }
+.qr-stat-label { margin-top: 6px; color: #738681; font-size: 13px; }
 .qr-chart-card {
   background: #fff;
   border: 1px solid #ebeef5;
@@ -497,15 +505,15 @@ onBeforeUnmount(() => {
   padding: 16px;
   margin-bottom: 16px;
 }
-.qr-chart-card h3 { margin: 0 0 8px; font-size: 15px; color: #303133; }
+.qr-chart-card h3 { margin: 0 0 8px; font-size: 15px; color: #19342e; }
 .qr-hint { font-weight: 400; font-size: 12px; color: #a8abb2; }
 .qr-chart-wrap { min-height: 260px; }
 .qr-chart { width: 100%; height: 260px; }
 .qr-chart-gauge { height: 260px; }
 .qr-block { margin-top: 0; }
 .qr-block-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
-.qr-count { color: #909399; font-size: 13px; }
-.qr-ai-label { font-weight: 600; margin-bottom: 8px; color: #303133; }
+.qr-count { color: #738681; font-size: 13px; }
+.qr-ai-label { font-weight: 600; margin-bottom: 8px; color: #19342e; }
 .qr-ai-list { padding-left: 20px; color: #606266; line-height: 1.9; margin: 0; }
-.qr-empty-tip { color: #909399; font-size: 13px; }
+.qr-empty-tip { color: #738681; font-size: 13px; }
 </style>

@@ -60,8 +60,9 @@ def test_list_batches(admin_token):
     r = client.get("/api/v1/imports/1/batches", headers=auth(admin_token))
     assert r.status_code == 200, r.text
     rows = r.json()["data"]
-    assert rows and rows[0]["batch_id"] == 1
-    assert "issue_count" in rows[0] and "operator_name" in rows[0]
+    assert any(row["batch_id"] == 1 for row in rows)
+    assert rows == sorted(rows, key=lambda row: row["created_at"], reverse=True)
+    assert all("issue_count" in row and "operator_name" in row for row in rows)
 
 
 def test_batch_issues_export(admin_token):

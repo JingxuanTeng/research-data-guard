@@ -1,22 +1,25 @@
 <template>
   <div>
-    <div class="page-card">
-      <h2>数据集管理</h2>
-      <el-table :data="datasets" v-loading="loading" stripe>
-        <el-table-column prop="dataset_id" label="ID" width="80" />
-        <el-table-column prop="name" label="名称" />
-        <el-table-column prop="description" label="描述" />
-        <el-table-column prop="project_id" label="项目ID" width="100" />
-        <el-table-column label="操作" width="460">
-          <template #default="{ row }">
-            <el-button size="small" type="primary" @click="$router.push(`/datasets/${row.dataset_id}/import`)">导入数据</el-button>
-            <el-button size="small" @click="$router.push(`/datasets/${row.dataset_id}/versions`)">版本时间线</el-button>
-            <el-button size="small" @click="$router.push(`/datasets/${row.dataset_id}/batches`)">批次追踪</el-button>
-            <el-button size="small" @click="openConfig(row)">字段与规则</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
+    <div class="asset-head">
+      <h2>数据资产</h2>
+      <el-input v-model="filter" placeholder="搜索数据集" clearable style="width:220px"/>
     </div>
+    <section v-loading="loading" class="assets">
+      <article class="paper asset" v-for="d in filtered" :key="d.dataset_id">
+        <header>
+          <div class="asset-icon"><Glyph name="datasets" :size="26"/></div>
+          <div><h3>{{ d.name }}</h3><small>数据集 #{{ d.dataset_id }} · 项目 #{{d.project_id}}</small></div>
+        </header>
+        <p>{{ d.description || '暂无描述' }}</p>
+        <footer>
+          <router-link class="action" :to="'/datasets/'+d.dataset_id+'/import'"><Glyph name="upload" :size="16"/>导入数据</router-link>
+          <router-link :to="'/datasets/'+d.dataset_id+'/versions'">版本时间线</router-link>
+          <router-link :to="'/datasets/'+d.dataset_id+'/batches'">批次追踪</router-link>
+          <button @click="openConfig(d)">字段与规则</button>
+        </footer>
+      </article>
+      <el-empty class="paper" v-if="!loading && !filtered.length" :description="filter ? '没有匹配的数据集' : '暂无数据集'"/>
+    </section>
 
     <el-dialog v-model="configVisible" :title="`字段与质检规则 · ${currentDataset?.name || ''}`" width="960px">
       <el-tabs v-model="configTab">
@@ -151,7 +154,8 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import Glyph from '../components/Glyph.vue'
+import { ref, computed, onMounted } from 'vue'
 import api from '../api'
 import { ElMessage, ElMessageBox } from '../plugins/services'
 
@@ -168,6 +172,10 @@ const RULE_TYPES = [
 ]
 
 const datasets = ref([])
+const filter = ref('')
+const filtered = computed(() => datasets.value.filter(d =>
+  [d.name,d.description,d.dataset_id,d.project_id].join(' ').toLowerCase().includes(filter.value.trim().toLowerCase())
+))
 const loading = ref(false)
 
 const configVisible = ref(false)
@@ -370,3 +378,17 @@ const removeRule = async (row) => {
 
 onMounted(fetch)
 </script>
+<style scoped>
+.asset-head,.asset header,.asset footer { display:flex; gap:16px; align-items:center }
+.asset-head { margin:0 0 22px; justify-content:space-between; flex-wrap:wrap }
+.assets { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(500px,100%),1fr)); gap:20px; min-height:200px }
+.asset { padding:26px; overflow-wrap:anywhere }
+.asset-icon { width:52px; height:52px; background:#e5f2fe; color:#4182c8; display:grid; place-items:center; border-radius:14px; flex:none }
+.asset h3 { font-size:19px }
+.asset small,.asset p { color:var(--muted) }
+.asset p { margin:20px 0 }
+.asset footer { border-top:1px solid var(--line); padding-top:20px; gap:18px; flex-wrap:wrap }
+.asset footer :is(a,button):not(.action):hover { color:var(--green) }
+.asset .action { padding:8px 14px }
+@media(max-width:600px) { .asset { padding:18px } .asset footer { gap:14px; font-size:13px } }
+</style>
