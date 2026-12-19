@@ -345,3 +345,48 @@
     margin: 0;
   }
 }
+
+/* Keep the landscape anchored as long tables scroll. */
+.workspace {
+  isolation: isolate;
+  --sky: #daefe9;
+  --lake: #d6eee9;
+}
+.workspace:is([data-page="experiments"], [data-page="ai"], [data-page="lineage"]) {
+  --sky: #dcebf8;
+  --lake: #cde8ef;
+}
+.workspace:is([data-page="projects"], [data-page="datasets"]) {
+  --sky: #e8f2df;
+  --lake: #d1ede3;
+}
+.workspace::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    url('./mist.svg') center / 100% 100% no-repeat,
+    radial-gradient(ellipse at 35% 27%, #fffef5, transparent 65%),
+    linear-gradient(var(--sky), #eef7f4 57%, var(--lake));
+}
+.workspace .bar {
+  background: rgb(255 255 255 / 83%);
+  backdrop-filter: blur(16px);
+}
+.workspace .sidebar {
+  background: linear-gradient(#ffffffed 55%, #f5fff9bc);
+}
+.workspace :is(.page-card, .paper) {
+  background-color: rgb(255 255 255 / 90%);
+  border-color: #ffffffde;
+  box-shadow: 0 5px 22px #154c4210, 0 1px 3px #154c4209;
+}
+@media (max-width: 800px) {
+  .workspace::before {
+    background-size: 150vh 100%, cover, cover;
+    background-position: 92% center;
+  }
+  .workspace .sidebar { background: #f7fcfa; }
+}

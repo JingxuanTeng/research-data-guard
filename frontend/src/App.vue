@@ -110,7 +110,7 @@ onUnmounted(() => {
 <template>
   <el-config-provider :locale="zhCn">
     <router-view v-if="route.name === 'Login'" />
-    <div v-else class="workspace" :class="{ rail, opened }">
+    <div v-else class="workspace" :data-page="active?.id" :class="{ rail, opened }">
       <a href="#content" class="skip">跳到主要内容</a>
       <button v-if="opened" class="shade" aria-label="关闭菜单" @click="opened = false"></button>
       <aside class="sidebar" id="side">

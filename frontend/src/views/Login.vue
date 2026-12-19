@@ -96,7 +96,8 @@ const handleLogin = async () => {
 <style scoped>
 .login-container {
   min-height: 100dvh;
-  background: white;
+  background: linear-gradient(#ffffffaa, #ffffff77),
+    url('../styles/mist.svg') right bottom / cover no-repeat, #e7f5ee;
   display: grid;
   grid-template-columns: 1.15fr 1fr;
   padding: 20px;

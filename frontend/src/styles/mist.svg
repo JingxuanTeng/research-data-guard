@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="fog" x2="0" y2="1">
+      <stop stop-color="#70b4ab"/><stop offset="1" stop-color="#e8f7ef"/>
+    </linearGradient>
+    <linearGradient id="ridge" x2=".2" y2="1">
+      <stop stop-color="#439889"/><stop offset="1" stop-color="#c2e5d9"/>
+    </linearGradient>
+    <path id="contour" d="M-30 150C140 370 296 130 460 144S724 10 755 -60M999 -40C1080 99 1310 56 1308 202S1470 462 1670 300"/>
+    <g id="lines" fill="none" stroke="#54998c" stroke-width="1">
+      <use href="#contour"/><use href="#contour" y="13"/><use href="#contour" y="26"/><use href="#contour" y="39"/>
+    </g>
+    <path id="bird" d="M0 0Q8 -2 14 6Q18 -5 30 -7Q19 -3 15 10Q8 1 0 0" fill="#377b74"/>
+  </defs>
+  <g opacity=".17">
+    <use href="#lines"/><use href="#lines" y="52"/><use href="#lines" y="104"/><use href="#lines" y="156"/>
+  </g>
+  <circle cx="1364" cy="567" r="83" fill="#fff8de" opacity=".92"/>
+  <g opacity=".72">
+    <use href="#bird" transform="translate(1432 497) scale(.77)"/>
+    <use href="#bird" transform="translate(1468 474) scale(.53)"/>
+    <use href="#bird" transform="translate(1401 506) scale(.4)"/>
+  </g>
+  <path fill="url(#fog)" opacity=".45" d="M0 461L88 507 159 499 252 551 280 548 379 626 430 609 483 631 499 624 671 706 742 688 808 712 981 654 1054 660 1172 597 1209 605 1279 575 1391 629 1520 549 1600 564V893H0Z"/>
+  <path fill="url(#fog)" opacity=".66" d="M0 600L99 620 210 684 252 668 335 686 531 767 756 807 932 750 1010 752 1182 688 1238 693 1390 611 1419 619 1537 527 1600 511V884H0Z"/>
+  <path fill="url(#ridge)" opacity=".54" d="M0 546Q105 573 207 695L268 704 378 765 467 779 563 815 733 848H0ZM1600 642L1545 663 1469 722 1421 730 1332 778 1223 789 1112 836 987 850H1600Z"/>
+  <path fill="#f9fff9" opacity=".74" d="M0 852Q890 830 1600 852L1050 853 1280 863 802 864 1090 879 253 868 575 860Z"/>
+  <path fill="url(#ridge)" opacity=".69" d="M0 729L93 742 210 801 306 831 396 880 589 922 655 962 846 1000H0ZM1600 746L1504 781 1414 855 1302 884 1250 915 1137 934 997 1000H1600Z"/>
+  <path fill="#419587" opacity=".33" d="M0 831Q208 938 497 1000H0ZM1600 838Q1465 943 1224 1000H1600Z"/>
+  <g transform="translate(1600 1130) rotate(180)" opacity=".35" stroke="white" style="filter:brightness(2)">
+    <use href="#lines"/><use href="#lines" y="52"/><use href="#lines" y="104"/>
+  </g>
+</svg>
