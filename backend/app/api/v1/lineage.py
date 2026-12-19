@@ -7,6 +7,8 @@ from app.core.deps import get_current_user
 from app.models.sys_user import SysUser
 from app.models.dataset_version import DatasetVersion
 from app.core.permissions import require_version_role
+from app.models.sample_record import SampleRecord
+from app.models.experiment import Experiment
 from app.models.quality_rule import QualityIssue
 from app.schemas.common import success
 
@@ -87,3 +89,101 @@ def list_edges(db: Session = Depends(get_db), user: SysUser = Depends(get_curren
         )
     """), {"admin": user.role == "admin", "uid": user.user_id}).mappings().all()
     return success(data=[dict(r) for r in result])
+
+
+def _sample_risk(status: str | None, severity: str | None) -> str:
+    if status == "open":
+        return "高" if severity == "high" else "中"
+    if status in ("repaired", "waived"):
+        return "低"
+    return "无"
+
+
+def _sample_suggestion(status: str | None, severity: str | None) -> str:
+    if status == "open" and severity == "high":
+        return "立即修复该高严重度异常并发布新版本"
+    if status == "open":
+        return "复检确认或修复后发布新版本"
+    if status == "repaired":
+        return "已修复，无需处理"
+    if status == "waived":
+        return "已豁免，无需处理"
+    return "无需处理"
+
+
+@router.get("/sample/{sample_no}")
+def sample_lineage(
+    sample_no: str,
+    filter: str = "all",
+    db: Session = Depends(get_db),
+    user: SysUser = Depends(get_current_user),
+):
+    """样本级影响追踪：样本出现版本链 + 关联实验/异常/修复事实（走 v_impact_sample）。"""
+    if filter not in ("all", "open", "resolved"):
+        raise HTTPException(status_code=422, detail="filter 取值非法，可选: all/open/resolved")
+
+    samples = db.query(SampleRecord).filter(SampleRecord.sample_no == sample_no).all()
+    if not samples:
+        raise HTTPException(status_code=404, detail="样本不存在")
+
+    version_ids = sorted({s.version_id for s in samples})
+    s0 = samples[0]
+
+    # 双向版本链（祖先 + 后代，depth<=6）：version_ids 为数据库整数，安全内联
+    vids_str = ",".join(str(v) for v in version_ids)
+    chain_rows = db.execute(text(f"""
+        WITH RECURSIVE chain AS (
+          SELECT version_id, parent_version_id, version_no, status, 0 AS depth
+            FROM dataset_version WHERE version_id IN ({vids_str})
+          UNION ALL
+          SELECT v.version_id, v.parent_version_id, v.version_no, v.status, c.depth + 1
+            FROM dataset_version v
+            JOIN chain c
+              ON v.parent_version_id = c.version_id OR v.version_id = c.parent_version_id
+           WHERE c.depth < 6
+        )
+        SELECT DISTINCT version_id, parent_version_id, version_no, status
+          FROM chain ORDER BY version_id
+    """)).mappings().all()
+
+    impact_rows = db.execute(text("""
+        SELECT vis.version_id, vis.version_no, vis.version_status,
+               vis.experiment_id, vis.experiment_name,
+               vis.issue_id, vis.severity, vis.issue_status,
+               vis.repair_id, vis.repaired_to_version_id
+          FROM v_impact_sample vis
+         WHERE vis.sample_no = :sn
+         ORDER BY vis.version_id, vis.experiment_id, vis.issue_id
+    """), {"sn": sample_no}).mappings().all()
+
+    impact: list[dict] = []
+    for r in impact_rows:
+        status = r["issue_status"]
+        if filter == "open" and status != "open":
+            continue
+        if filter == "resolved" and status != "repaired":
+            continue
+        impact.append({
+            "version_id": r["version_id"],
+            "version_no": r["version_no"],
+            "experiment_id": r["experiment_id"],
+            "experiment_name": r["experiment_name"],
+            "issue_id": r["issue_id"],
+            "severity": r["severity"],
+            "issue_status": status,
+            "repair_id": r["repair_id"],
+            "repaired_to_version_id": r["repaired_to_version_id"],
+            "risk": _sample_risk(status, r["severity"]),
+            "suggestion": _sample_suggestion(status, r["severity"]),
+        })
+
+    return success(data={
+        "sample": {
+            "sample_no": sample_no,
+            "label": s0.label,
+            "image_path": s0.image_path,
+            "version_ids": version_ids,
+        },
+        "versions": [dict(r) for r in chain_rows],
+        "impact_rows": impact,
+    })

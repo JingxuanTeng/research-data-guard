@@ -6,14 +6,14 @@ from app.models.dataset import Dataset, DatasetSchema
 from app.models.import_batch import ImportBatch, ImportFile
 from app.models.dataset_version import DatasetVersion
 from app.models.sample_record import SampleRecord, SampleRecordHist
-from app.models.quality_rule import QualityRule, QualityIssue
+from app.models.quality_rule import QualityRule, QualityIssue, QualityCheckRun
 from app.models.repair_record import RepairRecord
-from app.models.experiment import Experiment, ExperimentMetric
+from app.models.experiment import Experiment, ExperimentMetric, ExperimentVersion, ExperimentConfig
 
 __all__ = [
     "SysUser", "Project", "ProjectMember", "AuditLog",
     "Dataset", "DatasetSchema", "ImportBatch", "ImportFile",
     "DatasetVersion", "SampleRecord", "SampleRecordHist",
-    "QualityRule", "QualityIssue", "RepairRecord",
-    "Experiment", "ExperimentMetric",
+    "QualityRule", "QualityIssue", "QualityCheckRun", "RepairRecord",
+    "Experiment", "ExperimentMetric", "ExperimentVersion", "ExperimentConfig",
 ]

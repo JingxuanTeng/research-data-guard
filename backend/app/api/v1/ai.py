@@ -21,16 +21,22 @@ from app.schemas.common import success
 router = APIRouter(prefix="/ai", tags=["AI分析"])
 
 SCHEMA_CONTEXT = """
-可用只读视图与字段（MySQL 8+/9.6）：
+可用只读视图与字段（MySQL 8+）：
 1. v_sample_overview(project_id, project_name, dataset_id, dataset_name, version_id, version_no, version_status, sample_id, sample_no, image_path, label, bbox_json, is_valid)
 2. v_quality_summary(project_id, dataset_id, dataset_name, version_id, version_no, version_status, rule_id, rule_name, rule_type, severity, issue_status, issue_count)
 3. v_version_overview(project_id, version_id, dataset_id, dataset_name, version_no, status, sample_count, issue_open_count, published_at, parent_version_id, experiment_count, open_issue_count)
 4. v_experiment_overview(experiment_id, project_id, project_name, experiment_name, experiment_status, version_id, version_no, creator_name, metric_name, split, metric_value, created_at)
 5. v_experiment_compare(exp_a_id, exp_b_id, metric_name, split, value_a, value_b, diff, pct_change)
 6. v_lineage_edge(from_type, from_id, to_type, to_id, relation)
-7. repair_record(repair_id, from_version_id, to_version_id, issue_id, operator_id, repair_detail, created_at)
-8. sample_record_hist(hist_id, sample_id, version_id, repair_id, field_name, old_value, new_value, changed_at)
-9. quality_issue(issue_id, version_id, rule_id, sample_no, severity, status, detail, repaired_in_version_id, detected_at)
+7. v_repair_overview(project_id, dataset_id, dataset_name, repair_id, from_version_id, to_version_id, from_version_no, to_version_no, issue_id, sample_no, severity, issue_status, operator_id, operator_name, repair_detail, created_at)
+8. v_impact_sample(project_id, dataset_id, dataset_name, sample_no, version_id, version_no, version_status, experiment_id, experiment_name, issue_id, severity, issue_status, repair_id, repaired_to_version_id)
+9. v_quality_score(dataset_id, dataset_name, version_id, version_no, version_status, current_score, run_id, score, sample_total, distinct_issue_samples, issue_count, rule_breakdown, triggered_by, run_at)
+10. quality_check_run(run_id, version_id, dataset_id, score, sample_total, distinct_issue_samples, issue_count, rule_breakdown, triggered_by, run_at)
+11. experiment_version(experiment_id, version_id, purpose)
+12. experiment_config(experiment_id, hyperparams, random_seed, environment, code_version, created_at)
+13. repair_record(repair_id, from_version_id, to_version_id, issue_id, operator_id, repair_detail, created_at)
+14. sample_record_hist(hist_id, sample_id, version_id, repair_id, field_name, old_value, new_value, changed_at)
+15. quality_issue(issue_id, version_id, rule_id, sample_no, severity, status, detail, repaired_in_version_id, detected_at)
 """.strip()
 
 PROJECT_SCOPED_VIEWS = {
@@ -38,6 +44,8 @@ PROJECT_SCOPED_VIEWS = {
     "v_quality_summary",
     "v_version_overview",
     "v_experiment_overview",
+    "v_repair_overview",
+    "v_impact_sample",
 }
 
 FORBIDDEN_KEYWORDS_RE = re.compile(
@@ -146,6 +154,33 @@ def _fallback_sql(question: str, project_id: int | None) -> tuple[str, str]:
     proj_where = f"WHERE project_id = {int(project_id)} " if project_id is not None else ""
     q = question.lower()
 
+    # 最近七天谁修复最多（走脱敏视图 v_repair_overview，屏蔽密码）
+    if ("最近七天" in q or "最近7天" in q) and ("修复" in q or "repair" in q):
+        conds = []
+        if project_id is not None:
+            conds.append(f"project_id = {int(project_id)}")
+        conds.append("created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)")
+        where = "WHERE " + " AND ".join(conds)
+        sql = (
+            "SELECT operator_name, COUNT(*) AS repair_count "
+            f"FROM v_repair_overview {where} "
+            "GROUP BY operator_name ORDER BY repair_count DESC LIMIT 10"
+        )
+        return sql, "统计最近七天各成员修复异常的数量排名"
+
+    # 哪些数据集长期未质检（近七天无 quality_check_run）
+    if any(k in q for k in ("长期未质检", "未质检", "没质检", "多久没质检", "没有质检")):
+        where = f"WHERE d.project_id = {int(project_id)} " if project_id is not None else ""
+        sql = (
+            "SELECT d.dataset_id, d.name AS dataset_name, MAX(q.run_at) AS last_check_at "
+            "FROM dataset d LEFT JOIN quality_check_run q ON q.dataset_id = d.dataset_id "
+            f"{where}"
+            "GROUP BY d.dataset_id, d.name "
+            "HAVING MAX(q.run_at) IS NULL OR MAX(q.run_at) < DATE_SUB(NOW(), INTERVAL 7 DAY) "
+            "ORDER BY last_check_at LIMIT 20"
+        )
+        return sql, "找出最近七天没有质检运行记录的数据集"
+
     if any(k in q for k in ("标签", "类别", "分布", "样本", "label", "sample")):
         sql = (
             "SELECT version_no, version_status, COALESCE(label, '(缺失)') AS label, COUNT(*) AS sample_count "
@@ -217,6 +252,65 @@ def _fallback_sql(question: str, project_id: int | None) -> tuple[str, str]:
         "ORDER BY version_id LIMIT 100"
     )
     return sql, "查询数据集各版本样本数、未解决异常数与实验关联概览"
+
+
+def _infer_chart(columns: list[str], rows: list[dict]) -> dict:
+    """根据查询结果列/行，推导前端可渲染的图表元信息（x 维度 + y 度量 + 类型）。"""
+    if not rows:
+        return {"type": "table", "x": None, "y": None}
+
+    numeric_cols: list[str] = []
+    for c in columns:
+        sample = [r.get(c) for r in rows if r.get(c) is not None]
+        if sample and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in sample):
+            numeric_cols.append(c)
+
+    x = next((c for c in columns if c not in numeric_cols), columns[0])
+    y = next((c for c in numeric_cols if c != x), (numeric_cols[0] if numeric_cols else None))
+
+    if x is None or y is None:
+        return {"type": "table", "x": x, "y": y}
+
+    chart_type = "bar"
+    x_vals = [r.get(x) for r in rows if r.get(x) is not None]
+    y_vals = [r.get(y) for r in rows if r.get(y) is not None]
+
+    # 时间维度 → 折线
+    if x_vals and all(isinstance(v, str) for v in x_vals) and all("-" in v or ":" in v for v in x_vals):
+        chart_type = "line"
+    # 单类别 + 占比/百分比 → 饼图
+    elif len(numeric_cols) == 1 and len(rows) <= 20 and y_vals:
+        total = sum(float(v) for v in y_vals)
+        if 0.9 <= total <= 1.1 or 99.0 <= total <= 101.0:
+            chart_type = "pie"
+    return {"type": chart_type, "x": x, "y": y}
+
+
+def _conclude(question: str, columns: list[str], rows: list[dict], use_fallback_only: bool) -> dict:
+    """基于查询结果生成 AI 结论（无 Key 时降级为规则化一句话总结）。"""
+    if not use_fallback_only and settings.DEEPSEEK_API_KEY:
+        try:
+            parsed = _call_deepseek_json(
+                "你是科研数据治理助手。严格基于传入的查询结果撰写一句话结论，不要编造数字。"
+                '返回 JSON：{"summary": "一句话结论", "suggestions": ["最多2条建议"]}。',
+                json.dumps({"question": question, "columns": columns,
+                            "rows": rows[:50], "row_count": len(rows)}, ensure_ascii=False),
+            )
+            summary = str(parsed.get("summary") or "").strip()
+            suggestions = [str(x).strip() for x in (parsed.get("suggestions") or []) if str(x).strip()][:2]
+            if summary:
+                return {"mode": "deepseek", "summary": summary, "suggestions": suggestions}
+        except Exception:
+            pass
+
+    summary = f"查询共返回 {len(rows)} 行结果。"
+    suggestions: list[str] = []
+    if rows and any(r.get("repair_count") is not None for r in rows):
+        top = max(rows, key=lambda r: r.get("repair_count") or 0)
+        summary = f"最近修复最多的是 {top.get('operator_name')}，共 {top.get('repair_count')} 次。"
+    elif rows and any(r.get("issue_count") is not None for r in rows):
+        summary = f"共检索到 {len(rows)} 条质检异常相关记录。"
+    return {"mode": "fallback", "summary": summary, "suggestions": suggestions}
 
 
 def _call_deepseek_json(system_prompt: str, user_prompt: str) -> dict:
@@ -318,6 +412,8 @@ def text_to_sql(
 
     safe_sql = validate_readonly_sql(sql)
     columns, rows = _execute_readonly(ro_db, safe_sql)
+    chart = _infer_chart(columns, rows)
+    conclusion = _conclude(req.question, columns, rows, use_fallback_only=(mode == "fallback"))
     return success(data={
         "question": req.question,
         "project_id": scoped_project_id,
@@ -328,6 +424,8 @@ def text_to_sql(
         "columns": columns,
         "rows": rows,
         "row_count": len(rows),
+        "chart": chart,
+        "conclusion": conclusion,
     })
 
 

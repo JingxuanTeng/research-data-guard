@@ -1,5 +1,6 @@
 """数据版本表 ORM"""
-from sqlalchemy import BigInteger, String, Enum, DateTime, ForeignKey, Integer, func
+from decimal import Decimal
+from sqlalchemy import BigInteger, String, Enum, DateTime, ForeignKey, Integer, Numeric, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
 import datetime
@@ -14,6 +15,7 @@ class DatasetVersion(Base):
     status: Mapped[str] = mapped_column(Enum("draft", "released", "archived"), default="draft")
     sample_count: Mapped[int] = mapped_column(Integer, default=0)
     issue_open_count: Mapped[int] = mapped_column(Integer, default=0)
+    quality_score: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
     published_at: Mapped[datetime.datetime | None] = mapped_column(DateTime)
     created_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("sys_user.user_id"), nullable=False)
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime, server_default=func.now())
