@@ -21,6 +21,7 @@ const details = {
   QualityBoard: '质检看板',
   Publish: '修复与发布',
   ExperimentCompare: '实验对比',
+  Lab: '数据库实验中心',
 }
 const rail = ref(localStorage.getItem('rdg:rail') === '1')
 const opened = ref(false)

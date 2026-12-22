@@ -1,7 +1,7 @@
 /**
  * 一次性自检脚本：核对模板用到的 Element Plus 组件 / 图标是否都已按需注册。
  *
- * 扫描范围：src/App.vue + src/views/*.vue 的 <template> 段。
+ * 扫描范围：src/App.vue + src/views/**\/*.vue（**递归**，含 views/lab/ 子目录的 8 个实验中心面板）的 <template> 段。
  * 规则（详见 README「Element Plus 按需注册」）：
  *   - `<el-xxx>` 标签必须在 src/plugins/element.js 的 components 数组中登记（ElXxx ↔ el-xxx）。
  *   - PascalCase 标签（如 <Folder />）必须在 src/plugins/icons.js 的 icons 中登记。
@@ -42,11 +42,20 @@ if (iconObjMatch) {
   }
 }
 
+// 递归收集目录下所有 .vue（dirent.isDirectory() 时进入子目录；views/lab/ 面板必须纳入门禁）
+function collectVue (dir) {
+  const out = []
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name)
+    if (entry.isDirectory()) out.push(...collectVue(full))
+    else if (entry.name.endsWith('.vue')) out.push(full)
+  }
+  return out
+}
+
 const vueFiles = [
   join(srcDir, 'App.vue'),
-  ...readdirSync(join(srcDir, 'views'))
-    .filter((f) => f.endsWith('.vue'))
-    .map((f) => join(srcDir, 'views', f)),
+  ...collectVue(join(srcDir, 'views')),
 ]
 
 const usedEl = new Map()

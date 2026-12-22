@@ -1,11 +1,12 @@
 import { createRouter, createWebHistory, createMemoryHistory } from 'vue-router'
 
 /**
- * 路由表：9 项主导航 + 全部旧路由保留（别名/子入口，不做 404）。
+ * 路由表：11 项主导航 + 全部旧路由保留（别名/子入口，不做 404）。
  *
  * 主导航：
  *   工作台 /dashboard · 项目管理 /projects · 数据资产 /datasets · 质量治理 /quality ·
- *   版本管理 /versions · 实验管理 /experiments · 数据血缘 /lineage · AI智能助手 /ai · 系统管理 /system
+ *   版本管理 /versions · 实验管理 /experiments · 数据血缘 /lineage · AI智能助手 /ai ·
+ *   系统管理 /system · 实验中心 /lab · 审计日志 /audit
  */
 const routes = [
   { path: '/login', name: 'Login', component: () => import('../views/Login.vue') },
@@ -42,6 +43,9 @@ const routes = [
   { path: '/ai', name: 'AiAnalysis', component: () => import('../views/AiAnalysis.vue') },
   { path: '/system', name: 'System', component: () => import('../views/System.vue') },
 
+  // —— 平台 · 数据库实验中心（课程《踩分点》18 项知识点/实验的交互式演示） ——
+  { path: '/lab', name: 'Lab', component: () => import('../views/Lab.vue') },
+
   // —— 旧路由保留：审计日志 ——
   { path: '/audit', name: 'Audit', component: () => import('../views/Audit.vue') },
 
@@ -51,7 +55,7 @@ const routes = [
 
 const router = createRouter({
   // 浏览器用 WebHistory；Node 自测脚本（vite ssrLoadModule，无 window）退回 memory history，
-  // 仅用于校验 9 项导航路径均能解析到真实路由（不命中兜底 /:pathMatch(.*)*）。
+  // 仅用于校验 11 项导航路径均能解析到真实路由（不命中兜底 /:pathMatch(.*)*）。
   history: typeof window === 'undefined' ? createMemoryHistory() : createWebHistory(),
   routes,
 })

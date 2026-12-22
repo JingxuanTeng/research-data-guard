@@ -33,7 +33,8 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://localhost:8000',
+        // 默认代理到 8000；本机 8000 被其它服务占用时可用 VITE_API_TARGET 覆盖（如 http://127.0.0.1:8011）
+        target: process.env.VITE_API_TARGET || 'http://localhost:8000',
         changeOrigin: true,
       },
     },

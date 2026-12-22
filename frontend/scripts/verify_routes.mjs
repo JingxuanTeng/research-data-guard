@@ -1,5 +1,5 @@
 // 导航路由自证脚本：用真实 router 实例（vue-router resolve）校验
-// App.vue 侧边栏 10 项主导航 + 全部保留旧路由都不命中兜底 /:pathMatch(.*)*。
+// App.vue 侧边栏 11 项主导航 + 全部保留旧路由都不命中兜底 /:pathMatch(.*)*。
 //
 // 运行：cd frontend && node scripts/verify_routes.mjs
 // 实现：用 Vite 的 ssrLoadModule 加载 src/router/index.js（Node 无 window →
@@ -50,7 +50,7 @@ try {
     return !isCatchAll && !!first
   }
 
-  console.log('== 10 项主导航（来源 navigation.js）==')
+  console.log('== 11 项主导航（来源 navigation.js）==')
   let ok = true
   for (const p of menuPaths) ok = check('menu', p) && ok
 
@@ -93,6 +93,7 @@ try {
     ['/lineage', '/lineage'],
     ['/ai', '/ai'],
     ['/system', '/system'],
+    ['/lab', '/lab'],
     ['/audit', '/audit'],
   ]
   console.log('== activeMenu 高亮归并（求值自 navigation.js）==')
@@ -103,7 +104,7 @@ try {
     if (!pass) hlOk = false
     console.log(`  ${path.padEnd(32)} → ${String(got).padEnd(12)} ${pass ? 'OK' : `FAIL(expected ${expected})`}`)
   }
-  const pass = ok && hlOk && menuCount === 10 && catchAllHits === 0 && unknownFirst?.path === '/:pathMatch(.*)*'
+  const pass = ok && hlOk && menuCount === 11 && catchAllHits === 0 && unknownFirst?.path === '/:pathMatch(.*)*'
   console.log(pass ? '\nROUTE_CHECK: PASS' : '\nROUTE_CHECK: FAIL', '| activeMenu:', hlOk ? 'PASS' : 'FAIL')
   exitCode = pass ? 0 : 1
 } finally {

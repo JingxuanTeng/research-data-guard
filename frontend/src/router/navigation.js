@@ -21,6 +21,7 @@ export const groups = [
     '平台',
     [
       ['system', '系统管理'],
+      ['lab', '实验中心'],
       ['audit', '审计日志'],
     ],
   ],

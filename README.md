@@ -6,7 +6,7 @@
 
 - **前端**: Vue 3 + Element Plus + ECharts + Pinia + Vue Router
 - **后端**: FastAPI + SQLAlchemy ORM + PyMySQL + JWT
-- **数据库**: MySQL 8（**20 张基表**（含冷表 `audit_log_archive` 与冲刺新增 3 表：`quality_check_run`/`experiment_version`/`experiment_config`）+ 61 索引 + 13 视图 + 3 函数 + 8 存储过程 + 23 触发器 + 1 事件）
+- **数据库**: MySQL 8（**28 张基表** = 20 张业务表（含冷表 `audit_log_archive` 与冲刺新增 3 表：`quality_check_run`/`experiment_version`/`experiment_config`）+ 8 张实验中心支撑表（6 `lab_*` + 2 `backup_*`）；**77 索引**（业务表 61 全 BTREE + 实验支撑 16，含 1 个 HASH）；**14 视图**（13 业务 + 1 实验 `v_lab_dataset_basic`）；3 函数 + 8 存储过程 + 23 触发器 + 1 事件）
 
 ## 核心功能
 
@@ -23,7 +23,7 @@
 ```
 research-data-guard/
 ├── backend/
-│   ├── sql/                    # 数据库脚本（16 支 .sql，按序号执行；另有 backup_db.ps1 备份脚本）
+│   ├── sql/                    # 数据库脚本（17 支 .sql，按序号执行；另有 backup_db.ps1 备份脚本）
 │   │   ├── 01_schema.sql       # 16 张基线业务表 DDL（PK/FK/UNIQUE/CHECK）
 │   │   ├── 02_index.sql        # 索引（9 个业务索引）
 │   │   ├── 03_view.sql         # 3 个视图（血缘边/版本摘要/实验对比）
@@ -39,12 +39,13 @@ research-data-guard/
 │   │   ├── 13_sprint_enhance.sql  # 本冲刺结构增量：+3 表 / +3 视图 / +1 函数 / +3 过程 / +2 触发器 / +2 索引 / +5 列 / +6 项授权（至此 20 表）
 │   │   ├── 13_sprint_verify.sql   # 本冲刺自检（只读断言，不改结构/数据）
 │   │   ├── 14_sprint_seed.sql     # 演示数据种子（补齐 4 类规则 → 8 类全覆盖 + 演示 draft 版本 V1.2 + 一次质检，幂等）
-│   │   └── 14_cleanup_exp3.sql    # 实验三并发实验残留清理（按 FK 顺序，DDL 账号执行，可选）
+│   │   ├── 14_cleanup_exp3.sql    # 实验三并发实验残留清理（按 FK 顺序，DDL 账号执行，可选）
+│   │   └── 15_lab_center.sql      # 实验中心增量：+8 表（6 lab_* + 2 backup_*）+1 视图 v_lab_dataset_basic +3 账号（rdg_backup / rdg_lab_admin / rdg_lab_demo），幂等可重跑（需 root）
 │   ├── app/
 │   │   ├── core/               # 配置、数据库、安全、依赖、统一错误处理（errors.py）
 │   │   ├── models/             # ORM 模型（19 张表；冷表 audit_log_archive 由归档过程直接 SQL 写入，不建 ORM 模型）
 │   │   ├── schemas/            # Pydantic DTO
-│   │   ├── api/v1/             # 12 个 Router 模块（auth/projects/datasets/imports/quality/repairs/versions/experiments/lineage/stats/audit/ai）
+│   │   ├── api/v1/             # 15 个 Router 模块（auth/projects/datasets/imports/quality/repairs/versions/experiments/lineage/stats/audit/ai + 实验中心 lab/lab_backup/lab_acl）
 │   │   └── main.py             # FastAPI 入口
 │   ├── requirements.txt        # 运行依赖
 │   ├── requirements-dev.txt    # 测试依赖（pytest/httpx）
@@ -56,8 +57,8 @@ research-data-guard/
     ├── src/
     │   ├── api/                # Axios 封装
     │   ├── stores/             # Pinia（用户/项目）
-    │   ├── router/             # Vue Router（9 主导航）
-    │   ├── views/              # 19 个视图（含 Login；本冲刺新增 QualityReport / PermissionMatrix / BatchList / System）
+    │   ├── router/             # Vue Router（11 主导航：工作空间 3 + 治理与分析 5 + 平台 3）
+    │   ├── views/              # 29 个视图（含 Login；本冲刺新增 QualityReport / PermissionMatrix / BatchList / System；实验中心 Lab.vue + views/lab/ 8 个面板）
     │   ├── plugins/            # Element Plus 组件 / 图标按需注册清单
     │   ├── utils/              # 工具（echarts 按需引入，本冲刺增注册 Radar/Pie/Gauge）
     │   ├── styles/
@@ -116,9 +117,10 @@ mysql -u root -p < backend/sql/12_verify_perf.sql
 mysql -u root -p < backend/sql/13_sprint_enhance.sql
 mysql -u root -p < backend/sql/13_sprint_verify.sql
 mysql -u root -p < backend/sql/14_sprint_seed.sql
+mysql -u root -p < backend/sql/15_lab_center.sql   # 须用 root（含 SET PERSIST / 建账号 / 全局授权）
 ```
 
-> `13_sprint_verify.sql` 只读自检（断言 32 项）；`14_sprint_seed.sql` 幂等，可重复执行；`14_cleanup_exp3.sql` 仅用于清理实验三并发实验的残留数据（按外键顺序，需 DDL 账号），常规初始化**不需要**执行。
+> `13_sprint_verify.sql` 只读自检（断言 32 项）；`14_sprint_seed.sql` 幂等，可重复执行；`14_cleanup_exp3.sql` 仅用于清理实验三并发实验的残留数据（按外键顺序，需 DDL 账号），常规初始化**不需要**执行；**`15_lab_center.sql` 幂等**（`CREATE TABLE IF NOT EXISTS` / `CREATE OR REPLACE VIEW` / `CREATE USER IF NOT EXISTS` / `INSERT ... WHERE NOT EXISTS`），可重复执行不重复种子；它含 `SET PERSIST log_bin_trust_function_creators = 1`、`CREATE USER` 与 `GRANT ... ON *.*`，**必须用 root（或具备 SYSTEM_VARIABLES_ADMIN / SYSTEM_USER / CREATE USER 的账号）执行**，因此不放入「最小权限账号」的常规脚本集合。
 
 ### 2. 后端
 
@@ -291,9 +293,9 @@ ECharts 采用**按需引入**（`src/utils/echarts.js` 只注册实际用到的
 # 单元 + 接口冒烟测试（只读，不会污染演示数据）
 cd backend
 pip install -r requirements-dev.txt
-python -m pytest tests -q      # 108 passed（QA 复验）
+python -m pytest tests -q      # 146 passed（126 既有 + 20 实验中心；QA 复验口径见 docs/测试报告.md）
 
-# 容器化一键启动（MySQL 首次启动按文件名顺序自动执行 backend/sql 下 01→14 脚本）
+# 容器化一键启动（MySQL 首次启动按文件名顺序自动执行 backend/sql 下 01→15 脚本）
 docker compose up -d --build
 # 前端 http://localhost:8080   接口文档 http://localhost:8000/docs
 ```
@@ -301,6 +303,7 @@ docker compose up -d --build
 CI（`.github/workflows/ci.yml`）：MySQL 8 服务容器 → 按序初始化库 → pytest；前端 `npm ci` + `vite build`。
 
 > 说明：本机开发用 `.env` 里的 `rdg_app` 最小权限账号；容器部署用 `rdg_app@'%'`（由 `08_admin.sql` 创建），因为容器间连接不走 localhost。
+> 实验中心（`/lab`）新增的 3 个账号（`rdg_backup` / `rdg_lab_admin` / `rdg_lab_demo`）只建 `@'localhost'`（最小权限，不对公网/容器网段开放）；容器化部署时 backend 以 `mysql` 主机连接不会命中这 3 个账号，`/lab` 的 DDL/备份/恢复/授权能力按设计降级为 503 + 中文提示，只读 Tab（视图/索引/完整性/过程与触发器清单/并发/创新点只读部分）仍可用。本地 `uvicorn` 部署（推荐）无此限制。
 
 ## 本冲刺增量（13/14 脚本 + 前端 9 导航 + 四组实验 + 验收文档）
 
@@ -340,3 +343,59 @@ CI（`.github/workflows/ci.yml`）：MySQL 8 服务容器 → 按序初始化库
 ### 验收文档（`docs/`）
 
 `PRD-sprint-2026-12.md`（需求）、`ARCH-sprint-2026-12.md`（架构）、`PowerDesigner模型说明.md`（CDM/PDM + ER 图）、`数据字典.md`（20 表字段级，information_schema 实查导出）、`3NF论证.md`、`技术验收表-K01-K20.md`（知识点 → 落地载体 → 演示 SQL/预期）、`测试报告.md`、`答辩脚本.md`（后两份由产品经理汇总，若尚未落盘则暂不存在）；另保留既有 `ER模型与3NF设计说明.md` 与 `sequence-diagram.mermaid` / `class-diagram.mermaid` / `ER图_研数盾16表.{png,svg}`（基线 16 表版）。
+
+---
+
+## 2026-12-22 增量：数据库实验中心（`/lab` + `15_lab_center.sql` + 认证增量）
+
+> PRD：`docs/PRD-lab-2026-12-22.md`；架构：`docs/ARCH-lab-2026-12-22.md`；逐项对照（18 项踩分点 → Tab/按钮/接口/实测数字 + 3 分钟答辩话术）：**`docs/踩分点对照说明.md`**。
+
+### 数据库（`backend/sql/15_lab_center.sql`，205 行，root 执行，幂等可重跑）
+
+- **+8 张基表**（至此 **28 张基表** = 20 业务 + 8 实验支撑）：
+  - `lab_view_dataset`（3 行种子 `L-001~L-003`，可见视图基表）、**`v_lab_dataset_basic`**（+1 视图，单表纯投影 → 可更新；至此 **14 视图**）
+  - `lab_hash_demo`（**MEMORY** 引擎，5 行种子；`KEY idx_lab_hash_key (bucket_key) USING HASH`——库内唯一 **HASH** 索引；重启后行清空、索引结构仍在，页面有「重建演示数据」）
+  - `lab_ref_parent`（3 行，`pid PK` + `uk_lab_ref_name`）、`lab_ref_child`（2 行，`fk_lab_child_parent`）——实体/参照完整性演示
+  - `lab_acl_demo`（2 行）——自主存取控制被授权对象
+  - `lab_lock_demo`（2 行，`balance=100/100`，`CHECK (balance >= 0)`）——并发控制演示
+  - `backup_record`（备份台账：`backup_id PK`、`file_name`、`file_size`、`trigger_type ENUM('manual','schedule','pre_restore')`、`operator_id→sys_user`、`status ENUM('success','failed')`、`error_msg`、`duration_ms`、`created_at`）
+  - `backup_schedule`（单行配置：`id TINYINT PK CHECK(id=1)`、`enabled`、`interval_hours`、`daily_time`、`keep_n`、`last_run_at`、`next_run_at`、`updated_by`、`updated_at`；种子 `enabled=0, interval_hours=6, keep_n=7`）
+- **+3 个账号**（均 `@'localhost'`，`mysql_native_password`）：`rdg_backup`（`SELECT, SHOW VIEW, TRIGGER, EVENT ON research_data_guard.*` + `SHOW_ROUTINE ON *.*`，供 mysqldump）、`rdg_lab_admin`（库级 `ALL PRIVILEGES ... WITH GRANT OPTION` + `SELECT ON mysql.*` + `SYSTEM_USER ON *.*`，供 DDL/GRANT/恢复）、`rdg_lab_demo`（初始仅 `USAGE`，ACL 演示被授权方）。账号共 **7 名 / 10 行**（root、rdg_app×2、rdg_ro×2、rdg_ai_ro×2、rdg_backup、rdg_lab_admin、rdg_lab_demo）。
+- 脚本内两处为「让最小权限账号能完成 mysqldump / 恢复」的必要语句（已注释说明）：`SET PERSIST log_bin_trust_function_creators = 1`（避免 1419）、`GRANT SYSTEM_USER ON *.* TO 'rdg_lab_admin'@'localhost'`（避免 `CREATE DEFINER=... VIEW` 导入报 1227）。
+- **全库口径（实查）**：28 表 / 14 视图 / 3 函数 / 8 过程 / 23 触发器 / 1 事件 / **77 索引**（业务 61 全 BTREE + 实验支撑 16，含 `lab_hash_demo` 的 HASH 1 条）/ 账号 7 名 10 行。
+- `backend/.env` 追加 3 条 DSN（`LAB_ADMIN_DATABASE_URL` / `BACKUP_DATABASE_URL` / `LAB_DEMO_DATABASE_URL`）与 `BACKUP_DIR=backups`；新增 `backend/.env.example`（占位）。`config.py` 对应字段均有默认值 → 缺失时对应能力 503 降级、`/lab` 不 500。
+
+### 后端（15 个 Router 模块；实验中心 36 个端点，前缀 `/api/v1/lab`）
+
+- 读类（登录即可）：`GET /lab/overview`（对象计数 + 基线 5 项 + 基线守恒判定 + 能力就绪）、`/lab/catalog`、`/lab/views`、`/lab/views/{name}/rows`、`/lab/views/{name}/definition`、`/lab/indexes`、`/lab/indexes/hash`、`/lab/routines`、`/lab/triggers`、`/lab/triggers/{name}`、`/lab/acl/accounts`、`/lab/acl/grants`、`/lab/acl/ai-readonly-check`、`/lab/innovations`、`/lab/backups`、`/lab/backup-schedule`。
+- 执行类（**仅 admin**，member → 403）：`POST /lab/views/ensure`、`/lab/views/demo/query`（查询为登录可读，写演示为 admin）、`/lab/views/demo/update`、`/lab/views/demo/reset`、`/lab/indexes/hash/reseed`、`/lab/integrity/run`、`/lab/routines/run`（**白名单** 5 个只读对象）、`/lab/triggers/demo`、`/lab/concurrency/run`（3 场景）、`/lab/backup`、`/lab/backups/prune`、`/lab/backups/{id}/download`（admin 附件下载）、`/lab/backups/{id}/restore`（**手输 `RESTORE`** 确认）、`PUT /lab/backup-schedule`、`/lab/acl/grant`、`/lab/acl/revoke`、`/lab/acl/test`、`/lab/reset-demo`。
+- 认证增量（`api/v1/auth.py`）：`POST /auth/change-password`（旧密码校验 + 强度规则 + bcrypt 重哈希 + 审计 `change_password`，detail 不含口令）、`POST /auth/users/{user_id}/reset-password`（admin，审计 `reset_password`）。
+- 关键实现（`app/core/lab_service.py`，约 2.5k 行；`lab_db.py` 提供 4 档连接与 `redact()`）：
+  - 备份：`mysqldump` argv 列表（不经 shell）+ `MYSQL_PWD` 环境变量，`--single-transaction --routines --triggers --events --no-tablespaces --set-gtid-purged=OFF`，**不带 `--databases`**；文件 `backups/research_data_guard_YYYYMMDD_HHMMSS.sql`。
+  - 恢复：校验确认词 → `db.rollback()` 释放本请求元数据锁 → 自动 **`pre_restore` 快照** → 正则剥离 dump 中 `DEFINER=...`（实测 49 处）→ `mysql.exe` 导入 → 丢弃连接池 → **重授 `rdg_ro@localhost` 4 条例程级 `EXECUTE`**（MySQL 8 的 `DROP PROCEDURE/FUNCTION` 会连带清除 `mysql.procs_priv` 授权，返回体 `regranted_routines=4`）→ 校验 20 张业务表 + 基线 → 补录台账/审计/重算 `next_run_at` → 删临时文件。实跑：`ms=2364`、`baseline_ok=true`（`audit_log.lab_backup_restore`）。
+  - 调度：`lifespan` 启动守护线程 `rdg-lab-scheduler`（30 s 轮询，`WHERE next_run_at = :old` 条件更新抢占；`RDG_DISABLE_SCHEDULER=1` 禁用；**单后端进程假设**——多 worker 会重复触发，已在代码注释与本处说明）。
+  - 并发：`lab_lock_demo` + `rdg_app` 两条独立连接 + 线程；场景 1 `FOR UPDATE` 阻塞（实测 `waited_ms=1288`，终值 110）、场景 2 `NOWAIT` → **3572** + 重试成功、场景 3 无锁 110（丢失更新）vs 加锁 120。
+  - 审计：`audit_log` 新增 action `lab_view_ensure` / `lab_view_update` / `lab_view_reset` / `lab_index_reseed` / `lab_integrity_demo` / `lab_routine_call` / `lab_trigger_demo` / `lab_backup_create` / `lab_backup_restore` / `lab_backup_schedule` / `lab_acl_grant` / `lab_acl_revoke` / `lab_acl_test`（+ `lab_concurrency_run` / `lab_reset_demo` / `change_password` / `reset_password`），`detail` 经 `redact()` 脱敏，不含口令/DSN/哈希。
+  - 降级：`LabConfigMissing` 统一 503；缺 `LAB_ADMIN_DATABASE_URL` 时 `overview` 触发器/事件计数走 `rdg_app` 可读口径。
+
+### 前端（`/lab` 数据库实验中心）
+
+- 新增 `src/views/Lab.vue`（壳页：页头对象计数 + 基线守恒 6 项 + 「刷新基线」+「重启演示数据」+ 8 Tab 懒加载）与 `src/views/lab/` 8 个面板：`LabViewsPanel` / `LabIndexesPanel` / `LabIntegrityPanel` / `LabRoutinePanel` / `LabBackupPanel` / `LabAclPanel` / `LabConcurrencyPanel` / `LabInnovationsPanel`。
+- 路由与导航：`router/index.js` 新增 `/lab`（name `Lab`）；`router/navigation.js` 平台组新增 `['lab', '实验中心']` → **11 项主导航**（工作空间 3 + 治理与分析 5 + 平台 3）；`App.vue` 面包屑 `Lab: '数据库实验中心'`；`Glyph.vue` 新增 `lab` 图标。
+- Element Plus 按需注册：新增 `ElCollapse` / `ElCollapseItem` / `ElInputNumber` / `ElSwitch` / `ElTooltip` → 注册组件 **40** 个（模板使用 34，缺失 0）。
+- 门禁脚本：`scan_registrations.mjs` 改为递归 `src/views/**/*.vue`（扫描 30 个文件 = 29 视图 + `App.vue`）；`verify_routes.mjs` 菜单项 9→**11**，新增 `['/lab','/lab']` 用例。实跑：`REGISTRATION_CHECK: PASS`、`ROUTE_CHECK: PASS | activeMenu: PASS`、`npm run build` **0 error**（`Lab-*.js` 78.69 kB / gzip 24.38 kB）。
+
+### 测试
+
+- `backend/tests/conftest.py`（`RDG_DISABLE_SCHEDULER=1` + 表/凭据就绪守卫）、`backend/tests/test_lab.py`（**20** 个用例：权限门、overview、视图清单/查询/更新/复原、索引统计、HASH 证据、完整性 5 例、过程白名单、触发器 1644、备份 guard/404、ACL 全周期、账号授权口径、AI 只读 1142、并发 3 场景、创新点无哈希泄露、改密/重置/强度、reset-demo 幂等）。
+- 全量回归：`pytest tests -q` → **146 passed**（126 既有未改断言 + 20 新增）。
+
+### 文档
+
+- 新增 `docs/踩分点对照说明.md`、`docs/PRD-lab-2026-12-22.md`、`docs/ARCH-lab-2026-12-22.md`；同步更新 `docs/数据字典.md`、`docs/技术验收表-K01-K20.md`、`docs/测试报告.md`、`docker-compose.yml` 注释（`01→15`）与 DSN 占位。
+
+### 演示口径（一句话版）
+
+- **对象**：28 表（20 业务 + 8 实验支撑）/ 14 视图（13 业务 + `v_lab_dataset_basic`）/ 3 函数 / 8 过程 / 23 触发器 / 1 事件 / 77 索引（业务 61 全 BTREE，`lab_hash_demo` 另含 HASH 1）/ 7 账号名 10 行 / 11 主导航。
+- **基线守恒**：写操作只落 `lab_*`、`backup_*`、`v_lab_dataset_basic`（基表 `lab_view_dataset`）与 `sys_user.password`；其余演示主数据（`dataset=1`、`dataset_version=3`、`quality_rule=9`、`sample_record=15`、`quality_issue open=1`、`sys_user=3`）一条不动；`audit_log` 只增（测试与演示留痕）。
+- **凭据边界**：口令只在 `backend/.env`；接口/日志/页面不出现 DSN、口令、bcrypt 哈希（`/lab/innovations` 只给 `3/3`、`60/60`、`$2b$` 前缀等统计）。
