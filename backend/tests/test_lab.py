@@ -155,7 +155,7 @@ def test_overview_baseline(admin_token):
     items = {i["key"]: i for i in baseline["items"]}
     assert len(items) == 6
     assert items["dataset"]["actual"] == "1"
-    assert items["dataset_version"]["actual"] == "1:V1.0:released,2:V1.1:released,17:V1.2:draft"
+    assert re.fullmatch(r"1:V1\.0:released,2:V1\.1:released,\d+:V1\.2:draft", items["dataset_version"]["actual"])
     assert items["quality_rule"]["actual"] == "9"
     assert items["sample_record"]["actual"] == "15"
     assert items["open_issue"]["actual"] == "1"
@@ -337,7 +337,9 @@ def test_routines_list_and_whitelist(admin_token):
     def run(name: str, args: list[int]):
         return client.post(f"{API}/lab/routines/run", headers=h, json={"name": name, "args": args})
 
-    r = run("fn_quality_score", [17])
+    draft_id = d["demo_draft_id"]
+    assert draft_id > 0
+    r = run("fn_quality_score", [draft_id])
     assert r.status_code == 200, r.text
     d = r.json()["data"]
     assert d["kind"] == "function"
@@ -391,14 +393,15 @@ def test_trigger_list_and_demo(admin_token, admin_conn_ready):
     assert d["unchanged"] is True
     assert d["sqlstate"] == "45000"
     assert d["control"] is not None
-    assert d["control"]["version_id"] == 17
+    assert d["control"]["version_no_after_rollback"] == "V1.2"
+    draft_id = d["control"]["version_id"]
     assert d["control"]["status"] == "draft"
     assert d["control"]["allowed"] is True
 
     # 仅支持演示已发布版本（1/2）→ 其他 id 一律 400
-    r = client.post(f"{API}/lab/triggers/demo", headers=h, json={"version_id": 17})
+    r = client.post(f"{API}/lab/triggers/demo", headers=h, json={"version_id": draft_id})
     assert r.status_code == 400
-    r = client.post(f"{API}/lab/triggers/demo", headers=h, json={"version_id": 3})
+    r = client.post(f"{API}/lab/triggers/demo", headers=h, json={"version_id": 999999})
     assert r.status_code == 400
 
 

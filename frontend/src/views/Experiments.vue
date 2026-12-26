@@ -182,7 +182,7 @@
             <el-table-column prop="split" label="划分" width="100" />
             <el-table-column prop="metric_value" label="值" width="120" align="right" />
             <template #empty>
-              <div style="color:#909399;padding:8px 0">暂无指标（running 状态可通过「录入指标」提交）</div>
+              <div style="color:var(--rdg-text-muted);padding:8px 0">暂无指标（running 状态可通过「录入指标」提交）</div>
             </template>
           </el-table>
         </template>
@@ -440,9 +440,9 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.exp-sub { color: #999; font-size: 13px; margin: 6px 0 0; }
+.exp-sub { color: var(--rdg-text-muted); font-size: 13px; margin: 6px 0 0; }
 .exp-bind-list { width: 100%; display: flex; flex-direction: column; gap: 8px; }
 .exp-bind-row { display: flex; gap: 8px; align-items: center; }
-.exp-tip { color: #909399; font-size: 12px; line-height: 1.6; }
-.exp-detail-title { margin: 4px 0 8px; font-size: 14px; color: #303133; }
+.exp-tip { color: var(--rdg-text-muted); font-size: 12px; line-height: 1.6; }
+.exp-detail-title { margin: 4px 0 8px; font-size: 14px; color: var(--rdg-text); }
 </style>

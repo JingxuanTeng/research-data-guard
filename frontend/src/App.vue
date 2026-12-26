@@ -7,6 +7,7 @@ import { groups, pages, activePage } from './router/navigation'
 import api from './api'
 import Glyph from './components/Glyph.vue'
 import './styles/shell.css'
+import { currentTheme, toggleTheme } from './utils/theme'
 
 const route = useRoute()
 const router = useRouter()
@@ -143,6 +144,9 @@ onUnmounted(() => {
           @click="openGuide"
         >
           <Glyph name="help" /><span>使用指南</span>
+        </button>
+        <button type="button" @click="toggleTheme">
+          {{ currentTheme === 'dark' ? '浅色模式' : '深色模式' }}
         </button>
       </aside>
       <div class="surface" :inert="opened">

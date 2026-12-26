@@ -182,7 +182,7 @@
             </el-button>
           </span>
         </el-tooltip>
-        <span class="muted">对照：同语句对 draft 版本（id=17）在回滚事务内允许通过</span>
+        <span class="muted">对照：同语句对 V1.2 草稿在回滚事务内允许通过</span>
       </div>
       <template v-if="demoResult">
         <div class="rt-err-box" :class="demoResult.ok ? 'is-ok' : 'is-bad'">
@@ -222,9 +222,6 @@ import Glyph from '../../components/Glyph.vue'
 
 // 各白名单例程的演示默认参数（与 PRD 验收基线一致）
 const DEFAULT_ARGS = {
-  fn_quality_score: [17],
-  fn_issue_rate: [17],
-  fn_version_root: [17],
   sp_version_diff: [1, 2],
   sp_compare_experiment: [1, 2],
 }
@@ -246,11 +243,13 @@ const openTables = ref([])
 const errorMsg = ref('')
 
 /** 为每个例程初始化参数输入框默认值（不依赖后端返回顺序） */
-function initArgs(functions, procedures) {
+function initArgs(functions, procedures, demoDraftId) {
   const map = {}
   for (const item of [...functions, ...procedures]) {
     const n = (item.params || []).length
-    if (DEFAULT_ARGS[item.name] && DEFAULT_ARGS[item.name].length === n) {
+    if (n === 1 && item.params[0].name === 'p_version_id' && demoDraftId != null) {
+      map[item.name] = [demoDraftId]
+    } else if (DEFAULT_ARGS[item.name] && DEFAULT_ARGS[item.name].length === n) {
       map[item.name] = [...DEFAULT_ARGS[item.name]]
     } else {
       map[item.name] = Array.from({ length: n }, () => 0)
@@ -273,7 +272,7 @@ async function loadAll() {
       api.get('/lab/triggers'),
     ])
     const rt = rtRes.data.data
-    initArgs(rt.functions || [], rt.procedures || [])
+    initArgs(rt.functions || [], rt.procedures || [], rt.demo_draft_id)
     routines.value = rt
     triggers.value = trRes.data.data
     if (!openTables.value.length && triggers.value.by_table.length) {

@@ -9,7 +9,7 @@
         </el-descriptions-item>
         <el-descriptions-item label="样本数">{{ version.sample_count }}</el-descriptions-item>
         <el-descriptions-item label="Open异常">
-          <span :style="{color: version.issue_open_count > 0 ? '#f56c6c' : '#67c23a'}">
+          <span :style="{ color: version.issue_open_count > 0 ? 'var(--rdg-danger)' : 'var(--rdg-success)', fontWeight: 600 }">
             {{ version.issue_open_count }}
           </span>
         </el-descriptions-item>
@@ -62,11 +62,11 @@
       </div>
     </div>
 
-    <!-- 修复对话框 -->
-    <el-dialog v-model="repairDialog" title="修复异常" width="500">
+    <!-- 修复对话框（含修复前后实时标注框预览） -->
+    <el-dialog v-model="repairDialog" title="修复异常并派生新版本" width="min(720px, 94vw)">
       <el-form :model="repairForm" label-width="100px">
         <el-form-item label="新版本号">
-          <el-input v-model="repairForm.new_version_no" placeholder="如 V1.1" />
+          <el-input v-model="repairForm.new_version_no" placeholder="如 V1.3" />
         </el-form-item>
         <el-form-item label="字段">
           <el-select v-model="repairForm.field_name" style="width:100%">
@@ -78,12 +78,34 @@
           </el-select>
         </el-form-item>
         <el-form-item label="新值">
-          <el-input v-model="repairForm.new_value" placeholder="修复后的值" />
+          <el-input v-model="repairForm.new_value" placeholder="修复后的值（输入时下方标注框将实时联动预览）" />
         </el-form-item>
         <el-form-item label="修复说明">
           <el-input v-model="repairForm.repair_detail" type="textarea" placeholder="修复说明" />
         </el-form-item>
       </el-form>
+
+      <div v-if="currentRepairSample" class="repair-preview-grid">
+        <BboxPreview
+          :sample-no="currentRepairSample.sample_no"
+          :image-path="currentRepairSample.image_path"
+          :label="currentRepairSample.label"
+          :bbox="currentRepairSample.bbox_json"
+          :is-valid="currentRepairSample.is_valid"
+          title="修复前（当前草稿）"
+          highlight="danger"
+        />
+        <BboxPreview
+          :sample-no="previewAfterSample.sample_no"
+          :image-path="previewAfterSample.image_path"
+          :label="previewAfterSample.label"
+          :bbox="previewAfterSample.bbox_json"
+          :is-valid="1"
+          title="修复后实时预览"
+          highlight="success"
+        />
+      </div>
+
       <template #footer>
         <el-button @click="repairDialog = false">取消</el-button>
         <el-button type="primary" @click="doRepair" :loading="repairing">执行修复</el-button>
@@ -93,15 +115,17 @@
 </template>
 
 <script setup>
-import { ref, watch } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api from '../api'
 import { ElMessage } from '../plugins/services'
+import BboxPreview from '../components/BboxPreview.vue'
 
 const route = useRoute()
 const router = useRouter()
 const version = ref({})
 const openIssues = ref([])
+const sampleMap = ref({})
 const publishing = ref(false)
 const repairDialog = ref(false)
 const repairing = ref(false)
@@ -110,17 +134,32 @@ const repairForm = ref({
   field_name: 'label', new_value: '', repair_detail: '',
 })
 
+const currentRepairSample = computed(() => sampleMap.value[repairForm.value.sample_no] || null)
+const previewAfterSample = computed(() => {
+  const base = currentRepairSample.value || {}
+  const next = { ...base }
+  if (repairForm.value.new_value) {
+    next[repairForm.value.field_name] = repairForm.value.new_value
+  }
+  return next
+})
+
 const formatDate = (d) => d ? new Date(d).toLocaleString('zh-CN') : '-'
 
 const fetchData = async () => {
   const vid = route.params.id
   try {
-    const [vRes, iRes] = await Promise.all([
+    const [vRes, iRes, sRes] = await Promise.all([
       api.get(`/versions/${vid}`),
       api.get(`/issues/version/${vid}?status_filter=open`),
+      api.get(`/versions/${vid}/samples?page=1&size=200`).catch(() => ({ data: { data: { items: [] } } })),
     ])
     version.value = vRes.data.data || {}
     openIssues.value = iRes.data.data || []
+    const items = sRes.data?.data?.items || []
+    const map = {}
+    items.forEach((s) => { map[s.sample_no] = s })
+    sampleMap.value = map
   } catch (e) {
     ElMessage.error('加载版本信息失败')
   }
@@ -180,3 +219,18 @@ watch(() => route.params.id, () => {
   fetchData()
 }, { immediate:true })
 </script>
+
+<style scoped>
+.repair-preview-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 8px;
+}
+
+@media (max-width: 680px) {
+  .repair-preview-grid {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

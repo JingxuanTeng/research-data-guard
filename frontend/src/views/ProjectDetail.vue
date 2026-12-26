@@ -4,7 +4,7 @@
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
         <div>
           <h2>{{ project.name || '项目详情' }}</h2>
-          <p style="color:#999;margin:8px 0">{{ project.description }}</p>
+          <p class="pd-desc">{{ project.description }}</p>
         </div>
         <el-button type="primary" plain @click="$router.push(`/projects/${route.params.id}/permissions`)">
           权限矩阵
@@ -12,25 +12,25 @@
       </div>
     </div>
     <el-row :gutter="16">
-      <el-col :span="6">
+      <el-col :xs="12" :sm="6">
         <div class="page-card stat-card">
           <div class="stat-value">{{ stats.datasets }}</div>
           <div class="stat-label">数据集</div>
         </div>
       </el-col>
-      <el-col :span="6">
+      <el-col :xs="12" :sm="6">
         <div class="page-card stat-card">
           <div class="stat-value">{{ stats.versions }}</div>
           <div class="stat-label">数据版本</div>
         </div>
       </el-col>
-      <el-col :span="6">
+      <el-col :xs="12" :sm="6">
         <div class="page-card stat-card">
-          <div class="stat-value" :style="{ color: stats.openIssues > 0 ? '#d37827' : undefined }">{{ stats.openIssues }}</div>
+          <div class="stat-value" :style="{ color: stats.openIssues > 0 ? 'var(--rdg-danger)' : 'var(--rdg-success)' }">{{ stats.openIssues }}</div>
           <div class="stat-label">未解决异常</div>
         </div>
       </el-col>
-      <el-col :span="6">
+      <el-col :xs="12" :sm="6">
         <div class="page-card stat-card">
           <div class="stat-value">{{ stats.experiments }}</div>
           <div class="stat-label">实验数</div>
@@ -127,7 +127,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useUserStore } from '../stores/user'
 import api from '../api'
@@ -152,19 +152,20 @@ const formatDate = (v) => (v ? String(v).replace('T', ' ').slice(0, 19) : '-')
 const fetchData = async () => {
   const pid = route.params.id
   try {
-    const [pRes, dRes, overview] = await Promise.all([
+    const [pRes, dRes, ovRes] = await Promise.all([
       api.get(`/projects/${pid}`),
       api.get(`/datasets?project_id=${pid}`),
-      api.get('/stats/project-overview').catch(() => null),
+      api.get('/stats/project-overview').catch(() => ({ data: { data: [] } })),
     ])
     project.value = pRes.data.data || {}
     datasets.value = dRes.data.data || []
-    const summary = overview?.data.data.find(p => String(p.project_id) === String(pid))
+    const overviewList = ovRes.data?.data || []
+    const ov = overviewList.find((item) => Number(item.project_id) === Number(pid))
     stats.value = {
-      datasets: datasets.value.length,
-      versions: summary?.version_count ?? '—',
-      openIssues: summary?.open_issue_count ?? '—',
-      experiments: summary?.experiment_count ?? '—'
+      datasets: ov ? Number(ov.dataset_count ?? datasets.value.length) : datasets.value.length,
+      versions: ov ? Number(ov.version_count ?? 0) : 0,
+      openIssues: ov ? Number(ov.open_issue_count ?? 0) : 0,
+      experiments: ov ? Number(ov.experiment_count ?? 0) : 0,
     }
   } catch (e) {
     ElMessage.error('加载项目失败')
@@ -261,7 +262,21 @@ const removeMember = async (row) => {
   }
 }
 
+watch(() => route.params.id, async (newId, oldId) => {
+  if (newId && newId !== oldId) {
+    await Promise.all([fetchData(), fetchMembers()])
+  }
+})
+
 onMounted(async () => {
   await Promise.all([fetchData(), fetchMembers(), fetchCandidates()])
 })
 </script>
+
+<style scoped>
+.pd-desc {
+  color: var(--rdg-text-muted);
+  font-size: 13.5px;
+  margin: 6px 0 0;
+}
+</style>

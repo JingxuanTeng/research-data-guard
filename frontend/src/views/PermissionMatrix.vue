@@ -123,6 +123,6 @@ onMounted(() => {
 
 <style scoped>
 .pm-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
-.pm-sub { color: #999; font-size: 13px; margin: 6px 0 0; max-width: 720px; line-height: 1.6; }
+.pm-sub { color: var(--rdg-text-muted); font-size: 13px; margin: 6px 0 0; max-width: 720px; line-height: 1.6; }
 .pm-toolbar { display: flex; gap: 8px; }
 </style>

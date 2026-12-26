@@ -2,7 +2,7 @@
   <div>
     <div class="page-card">
       <h2>数据导入</h2>
-      <p style="color:#999;margin-bottom:16px">
+      <p style="color:var(--rdg-text-muted);margin-bottom:16px">
         支持 CSV 格式，必需表头：sample_no, image_path, label, bbox_json；
         可选数值列 numeric_value（供 range 规则做数值区间检测，列缺失不影响导入）。
       </p>
@@ -24,7 +24,7 @@
         <el-button size="small" @click="$router.push(`/datasets/${route.params.id}/batches`)">批次追踪</el-button>
         <el-button size="small" @click="$router.push(`/datasets/${route.params.id}/versions`)">版本时间线</el-button>
       </div>
-      <div v-if="uploading" style="margin-top:12px;color:#999">正在上传并预检…</div>
+      <div v-if="uploading" style="margin-top:12px;color:var(--rdg-text-muted)">正在上传并预检…</div>
       <el-alert v-if="uploadError" :title="uploadError" type="error" show-icon :closable="false" style="margin-top:12px" />
     </div>
 
@@ -48,8 +48,8 @@
           @click="downloadIssues"
         >下载异常CSV</el-button>
         <el-button size="small" @click="$router.push(`/datasets/${route.params.id}/batches`)">批次追踪</el-button>
-        <span v-if="batchId" style="color:#909399;font-size:13px">当前批次 batch_id = {{ batchId }}</span>
-        <span v-else style="color:#909399;font-size:13px">上传成功后可按批次下载异常清单</span>
+        <span v-if="batchId" style="color:var(--rdg-text-muted);font-size:13px">当前批次 batch_id = {{ batchId }}</span>
+        <span v-else style="color:var(--rdg-text-muted);font-size:13px">上传成功后可按批次下载异常清单</span>
       </div>
 
       <el-table v-if="precheckResult.issues.length > 0" :data="precheckResult.issues" stripe>
@@ -68,7 +68,7 @@
 
     <div class="page-card" v-if="batchId">
       <h3>创建数据版本</h3>
-      <p style="color:#999;margin:8px 0 16px">
+      <p style="color:var(--rdg-text-muted);margin:8px 0 16px">
         核对预检结果后可创建草稿版本。重复样本编号只保留首次出现的记录，无法解析的标注框将留空。
         创建后可在版本时间线执行质检、修复与发布。
       </p>

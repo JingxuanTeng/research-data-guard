@@ -18,7 +18,7 @@
             <div style="display:flex;justify-content:space-between;align-items:center">
               <div>
                 <h3 style="margin:0">{{ v.version_no }}</h3>
-                <p style="color:#999;margin:4px 0">
+                <p class="vt-meta">
                   状态: <el-tag :type="v.status === 'released' ? 'success' : 'warning'" size="small">{{ v.status }}</el-tag>
                   | 样本数: {{ v.sample_count }}
                   | 未解决异常: {{ v.issue_open_count }}
@@ -51,7 +51,7 @@
       <el-dialog v-model="compareVisible" title="版本对比" width="min(920px, 94vw)">
         <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
           <div style="display:flex;align-items:center;gap:8px">
-            <span style="color:#666">对比前</span>
+            <span class="vt-label">对比前</span>
             <el-select v-model="versionA" placeholder="选择版本" style="width:180px" @change="resetDiff">
               <el-option
                 v-for="v in versions"
@@ -63,7 +63,7 @@
             </el-select>
           </div>
           <div style="display:flex;align-items:center;gap:8px">
-            <span style="color:#666">对比后</span>
+            <span class="vt-label">对比后</span>
             <el-select v-model="versionB" placeholder="选择版本" style="width:180px" @change="resetDiff">
               <el-option
                 v-for="v in versions"
@@ -91,7 +91,7 @@
               </template>
             </el-table-column>
             <el-table-column prop="sample_no" label="样本编号" width="130" />
-            <el-table-column label="字段变化" min-width="350">
+            <el-table-column label="字段变化" min-width="320">
               <template #header>
                 <div class="change"><span>字段</span><span>对比前</span><span>对比后</span></div>
               </template>
@@ -103,7 +103,41 @@
                 </div>
               </template>
             </el-table-column>
+            <el-table-column label="视觉对比" width="90" align="center">
+              <template #default="{ row }">
+                <el-button size="small" link type="primary" @click="selectedDiffRow = row">
+                  {{ selectedDiffRow?.sample_no === row.sample_no ? '查看中' : '看框对比' }}
+                </el-button>
+              </template>
+            </el-table-column>
           </el-table>
+
+          <div v-if="selectedDiffRow" class="vt-diff-preview">
+            <div class="vt-diff-preview-head">
+              <strong>样本 {{ selectedDiffRow.sample_no }} 标注框前后对照</strong>
+              <span class="vt-label">对比前 vs 对比后（实时解析 bbox_json 与 label）</span>
+            </div>
+            <div class="vt-diff-grid">
+              <BboxPreview
+                :sample-no="selectedDiffRow.sample_no"
+                :image-path="selectedDiffRow.path_a || ''"
+                :label="selectedDiffRow.label_a || ''"
+                :bbox="selectedDiffRow.bbox_a"
+                :is-valid="selectedDiffRow.valid_a"
+                title="对比前版本"
+                :highlight="selectedDiffRow.diff_type === 'added' ? 'danger' : ''"
+              />
+              <BboxPreview
+                :sample-no="selectedDiffRow.sample_no"
+                :image-path="selectedDiffRow.path_b || ''"
+                :label="selectedDiffRow.label_b || ''"
+                :bbox="selectedDiffRow.bbox_b"
+                :is-valid="selectedDiffRow.valid_b"
+                title="对比后版本"
+                :highlight="selectedDiffRow.diff_type === 'removed' ? 'danger' : 'success'"
+              />
+            </div>
+          </div>
         </section>
         <div v-else-if="diffLoading" v-loading="true" style="height:80px;margin-top:16px"></div>
 
@@ -140,6 +174,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api from '../api'
 import { ElMessage, ElMessageBox } from '../plugins/services'
+import BboxPreview from '../components/BboxPreview.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -156,6 +191,7 @@ const compareVisible = ref(false)
 const versionA = ref(null)
 const versionB = ref(null)
 const diffRows = ref([])
+const selectedDiffRow = ref(null)
 const diffLoading = ref(false)
 const diffDone = ref(false)
 
@@ -227,6 +263,7 @@ const resetDiff = () => {
   category.value = 'all'
   search.value = ''
   diffRows.value = []
+  selectedDiffRow.value = null
   diffDone.value = false
 }
 
@@ -252,6 +289,7 @@ const runDiff = async () => {
       ...row, fields: Object.keys(fields).filter(key =>
         row.diff_type !== 'changed' || row[key+'_a'] !== row[key+'_b'])
     }))
+    selectedDiffRow.value = diffRows.value[0] || null
     diffDone.value = true
   } catch (e) {
     if (id === generation) ElMessage.error(e.apiMessage || '版本对比失败')
@@ -348,11 +386,52 @@ onMounted(fetchVersions)
 </script>
 
 <style scoped>
-.filters { display:flex; flex-wrap:wrap; gap:8px; margin:20px 0 10px }
-.filters button { padding:6px 12px; border:1px solid #dce1ed; border-radius:6px; background:white; color:#454e67; cursor:pointer }
-.filters button[aria-pressed=true] { background:#edf2ff; border-color:#6378da; color:#354bad }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0 10px; }
+.filters button {
+  padding: 6px 12px;
+  border: 1px solid var(--rdg-border);
+  border-radius: 6px;
+  background: var(--rdg-surface);
+  color: var(--rdg-text-secondary);
+  cursor: pointer;
+}
+.filters button[aria-pressed=true] {
+  background: var(--rdg-primary-soft);
+  border-color: var(--rdg-primary);
+  color: var(--rdg-primary);
+  font-weight: 600;
+}
 .change { display:grid; grid-template-columns:74px 1fr 1fr; gap:8px; margin:3px 0 }
 .change span { padding:3px 6px; white-space:pre-wrap; overflow-wrap:anywhere; min-width:0 }
 .old { background:#fff0ef; color:#a3342d }
 .new { background:#e6f8ef; color:#146442 }
+.vt-meta { color: var(--rdg-text-muted); margin: 4px 0; font-size: 13px; }
+.vt-label { color: var(--rdg-text-muted); font-size: 12.5px; }
+.vt-diff-preview {
+  margin-top: 16px;
+  padding: 14px;
+  border-radius: var(--rdg-radius-md);
+  background: var(--rdg-surface-muted);
+  border: 1px solid var(--rdg-border);
+}
+.vt-diff-preview-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 13.5px;
+  color: var(--rdg-text);
+}
+.vt-diff-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.change .old { background: var(--rdg-danger-soft); color: var(--rdg-danger); border-radius: 4px; }
+.change .new { background: var(--rdg-success-soft); color: var(--rdg-success); border-radius: 4px; }
+@media (max-width: 720px) {
+  .vt-diff-grid { grid-template-columns: 1fr; }
+}
 </style>

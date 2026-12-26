@@ -1,17 +1,5 @@
 /**
- * ECharts 按需引入模块。
- *
- * 只注册项目实际用到的图表与组件，避免 `import * as echarts from 'echarts'`
- * 把全部图表类型（map/gl/graph3D 等）打进产物：
- * - 图表：柱状图（质检看板、实验对比、质量报告版本对比）、折线图（指标趋势/工作台总分趋势）、
- *   关系图（版本血缘追踪）、雷达图（质量体检八类规则）、饼图（占比/环形总分）、
- *   仪表盘（质量体检总分 gauge）
- * - 组件：标题、提示框、图例、直角坐标系网格、坐标轴指示器（tooltip 的 axisPointer）
- * - 渲染器：Canvas
- *
- * 若后续新增图表能力（如 `markLine` 之外的 `dataZoom`、`toolbox`），
- * 必须把对应模块补进下方 `echarts.use([...])`，否则运行时会报
- * "Component xxx is used but not imported"。
+ * ECharts 按需引入模块与统一科研视觉色板。
  */
 import * as echarts from 'echarts/core'
 import { BarChart, LineChart, GraphChart, RadarChart, PieChart, GaugeChart } from 'echarts/charts'
@@ -23,6 +11,7 @@ import {
   AxisPointerComponent,
 } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
+import { currentTheme } from './theme'
 
 echarts.use([
   BarChart,
@@ -39,16 +28,29 @@ echarts.use([
   CanvasRenderer,
 ])
 
-const axis = {
-  axisLine: { show:false }, axisTick: { show:false },
-  axisLabel: { color:'#627672', margin:12 },
-  splitLine: { lineStyle: { type:'dashed', color:'#e1eae6' } }
+export function getChartTokens() {
+  const isDark = currentTheme.value === 'dark'
+  return {
+    isDark,
+    text: isDark ? '#e2e8f0' : '#0f172a',
+    muted: isDark ? '#94a3b8' : '#5b6d84',
+    axisLine: isDark ? '#334155' : '#cbd5e1',
+    splitLine: isDark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.08)',
+    trackBg: isDark ? '#1e293b' : '#e2e8f0',
+    radarSplit: isDark ? ['#16243d', '#111c30'] : ['#f4f8fc', '#ffffff'],
+    tooltipBg: isDark ? '#0f172a' : '#0f172a',
+    tooltipBorder: isDark ? '#334155' : '#1e293b',
+    tooltipText: '#f8fafc',
+    primary: isDark ? '#2dd4bf' : '#0f766e',
+    primaryArea: isDark ? 'rgba(45, 212, 191, 0.18)' : 'rgba(15, 118, 110, 0.14)',
+    cobalt: isDark ? '#60a5fa' : '#2563eb',
+    amber: isDark ? '#fbbf24' : '#d97706',
+    danger: isDark ? '#fb7185' : '#dc2626',
+    success: isDark ? '#34d399' : '#059669',
+    palette: isDark
+      ? ['#2dd4bf', '#60a5fa', '#fbbf24', '#fb7185', '#a78bfa', '#34d399']
+      : ['#0f766e', '#2563eb', '#d97706', '#e11d48', '#4f46e5', '#059669'],
+  }
 }
-const theme = {
-  color:['#108975','#678cda','#ed9a50','#9476cd','#e07072'],
-  textStyle:{ fontFamily:'Segoe UI, Microsoft YaHei UI, sans-serif', color:'#2a453e' },
-  valueAxis:axis, categoryAxis:{...axis,splitLine:{show:false}},
-  tooltip:{ borderWidth:0, padding:12, confine:true, backgroundColor:'#143932', textStyle:{color:'#fff'} },
-  animationDuration:typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 520
-}
-export default { init: element => echarts.init(element, theme) }
+
+export default echarts
