@@ -38,22 +38,22 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt -r requirements-dev.txt
 
-      - name: 初始化数据库（01→11）
+      - name: 初始化演示数据库
         working-directory: backend
         env:
           MYSQL_PWD: root123
         run: |
-          for f in sql/01_schema.sql sql/02_index.sql sql/03_view.sql sql/04_proc.sql \
-                   sql/05_trigger.sql sql/06_seed.sql sql/07_enhance.sql sql/08_admin.sql \
-                   sql/09_partition_audit.sql sql/10_governance.sql sql/11_immutability_and_ai_readonly.sql; do
-            echo "== $f"
-            mysql -h 127.0.0.1 -uroot --default-character-set=utf8mb4 < "$f"
-          done
+          while IFS= read -r script; do
+            echo "== sql/$script"
+            mysql -h 127.0.0.1 -uroot --default-character-set=utf8mb4 < "sql/$script"
+          done < sql/bootstrap.txt
 
       - name: 运行测试
         working-directory: backend
         env:
           DATABASE_URL: mysql+pymysql://root:root123@127.0.0.1:3306/research_data_guard?charset=utf8mb4
+          LAB_ADMIN_DATABASE_URL: mysql+pymysql://root:root123@127.0.0.1:3306/research_data_guard?charset=utf8mb4
+          READONLY_DATABASE_URL: mysql+pymysql://rdg_ai_ro:Rdg_ai_ro_2026%21@127.0.0.1:3306/research_data_guard?charset=utf8mb4
         run: python -m pytest tests -q
 
   frontend:

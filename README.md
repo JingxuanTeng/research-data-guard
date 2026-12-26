@@ -81,7 +81,7 @@ npm.cmd ci --prefix frontend
 .\scripts\start.ps1 -Demo
 ```
 
-`-Demo` 在本机回环地址 13306 创建独立数据库，首次导入 01 至 11 号 SQL 并生成 `backend/.env`。默认从 `C:\Program Files\MySQL\MySQL Server 8.0\bin` 读取 MySQL 程序，可设置 `RDG_MYSQL_BIN` 指向其他安装目录。演示数据保存在 `.rdg-demo`（兼容旧的 `.git/rdg-demo`），停止前后端时保留。已有配置或目录时不会重新导入种子数据。若使用自己的数据库，请提前配置 `backend/.env` 内的 `DATABASE_URL` 和 `READONLY_DATABASE_URL`。后续启动可直接运行以下命令。
+`-Demo` 在本机回环地址 13306 创建独立数据库，首次按 `backend/sql/bootstrap.txt` 导入基础表、冲刺增量、种子数据和实验中心，并为本机演示账号生成随机数据库口令，写入 `backend/.env`。默认从 `C:\Program Files\MySQL\MySQL Server 8.0\bin` 读取 MySQL 程序，可设置 `RDG_MYSQL_BIN` 指向其他安装目录。演示数据保存在 `.rdg-demo`（兼容旧的 `.git/rdg-demo`），停止前后端时保留。已有配置或目录时不会重新导入种子数据。若使用自己的数据库，请提前配置 `backend/.env` 内的 `DATABASE_URL` 和 `READONLY_DATABASE_URL`。后续启动可直接运行以下命令。
 
 ```powershell
 .\scripts\start.ps1            # 检查 MySQL → 拉起后端(8000) + 前端(5173) → 等待就绪 → 打开浏览器
@@ -198,6 +198,9 @@ ECharts 采用**按需引入**（`src/utils/echarts.js` 只注册实际用到的
 
 ## 答辩演示链路
 
+在「数据血缘」输入样本 `S003`，查看各实验实际引用的版本与用途。演示种子中，V1.0 的标签异常已在 V1.1 中修复。仍引用 V1.0 的实验会标为「历史输入待复核」。V1.1 的记录可单独查看。表格显示对应版本最近一次质检批次，未运行质检的版本显示「暂无质检记录」。样本追踪结果支持导出 CSV。
+
+
 导入 CSV → 质检（异常检出）→ 发布 V1.0 → 实验 E1 → 修复异常 → 生成 V1.1 → 实验 E2 → 实验对比 → 血缘追踪
 
 ## 数据库能力清单（07~09 脚本新增）
@@ -300,7 +303,7 @@ docker compose up -d --build
 # 前端 http://localhost:8080   接口文档 http://localhost:8000/docs
 ```
 
-CI（`.github/workflows/ci.yml`）：MySQL 8 服务容器 → 按序初始化库 → pytest；前端 `npm ci` + `vite build`。
+CI（`.github/workflows/ci.yml`）：MySQL 8 服务容器 → 按 `backend/sql/bootstrap.txt` 初始化 → pytest（包含实验中心）；前端 `npm ci` + `vite build`。
 
 > 说明：本机开发用 `.env` 里的 `rdg_app` 最小权限账号；容器部署用 `rdg_app@'%'`（由 `08_admin.sql` 创建），因为容器间连接不走 localhost。
 > 实验中心（`/lab`）新增的 3 个账号（`rdg_backup` / `rdg_lab_admin` / `rdg_lab_demo`）只建 `@'localhost'`（最小权限，不对公网/容器网段开放）；容器化部署时 backend 以 `mysql` 主机连接不会命中这 3 个账号，`/lab` 的 DDL/备份/恢复/授权能力按设计降级为 503 + 中文提示，只读 Tab（视图/索引/完整性/过程与触发器清单/并发/创新点只读部分）仍可用。本地 `uvicorn` 部署（推荐）无此限制。

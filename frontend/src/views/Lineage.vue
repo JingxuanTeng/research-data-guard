@@ -14,12 +14,12 @@
       <div v-if="result">
         <div class="metrics">
           <span>后续版本 <b>{{ result.nodes.length - experiments.length - 1 }}</b></span>
-          <span>引用实验 <b>{{ experiments.length }}</b></span>
-          <span v-if="result.sample_no">保留原样本的实验 <b>{{ experiments.filter(n => n.sample_state === 'same').length }}</b></span>
+          <span>引用实验 <b>{{ new Set(experiments.map(n => n.node_id)).size }}</b></span>
+          <span v-if="result.sample_no">保留原样本的实验引用 <b>{{ experiments.filter(n => n.sample_state === 'same').length }}</b></span>
           <el-button link type="primary" @click="$router.push(`/versions/${result.source_version.version_id}/issues`)">查看源版本质检</el-button>
         </div>
         <p v-if="result.sample_no" class="explain">
-          异常 #{{ result.issue_id }} · 样本 {{ result.sample_no }}　对比标签、路径、标注框和有效性。橙色节点仍保留相同内容，建议先复核相关实验。引用关系不能证明实验结果已受影响。
+          异常 #{{ result.issue_id }} · 样本 {{ result.sample_no }}　对比标签、路径、标注框、数值字段和有效性。橙色节点仍保留相同内容，建议先复核相关实验。引用关系不能证明实验结果已受影响。
         </p>
         <el-alert
           :title="`源版本: ${result.source_version.version_no} (${result.source_version.status})`"
@@ -48,6 +48,9 @@
             </template>
           </el-table-column>
           <el-table-column prop="node_id" label="ID" width="80" />
+          <el-table-column label="实验用途" width="105">
+            <template #default="{ row }">{{ purposeLabels[row.purpose] || '—' }}</template>
+          </el-table-column>
           <el-table-column prop="label" label="标签" min-width="160" />
           <el-table-column v-if="result.sample_no" label="样本对比" width="140">
             <template #default="{ row }">
@@ -113,7 +116,10 @@
 
         <h4 class="ln-section-title">
           影响分析结果表
-          <span class="ln-count">共 {{ sampleRows.length }} 行（filter={{ sampleFilter }}）</span>
+          <span class="ln-count">共 {{ sampleRows.length }} 行</span>
+          <el-tag v-if="historicalExperimentCount" type="warning" size="small">
+            {{ historicalExperimentCount }} 个实验使用待复核的历史输入
+          </el-tag>
         </h4>
         <el-table :data="sampleRows" v-loading="sampleLoading" size="small" stripe>
           <el-table-column prop="experiment_name" label="实验名称" min-width="170">
@@ -121,7 +127,17 @@
               {{ row.experiment_name || (row.experiment_id ? `实验#${row.experiment_id}` : '—（未被实验引用）') }}
             </template>
           </el-table-column>
-          <el-table-column prop="version_no" label="数据版本" width="110" />
+          <el-table-column label="输入版本" width="130">
+            <template #default="{ row }">
+              <el-button link type="primary" @click="$router.push(`/versions/${row.version_id}/issues`)">
+                {{ row.version_no }} · #{{ row.version_id }}
+              </el-button>
+            </template>
+          </el-table-column>
+          <el-table-column label="用途" width="90">
+            <template #default="{ row }">{{ purposeLabels[row.purpose] || '—' }}</template>
+          </el-table-column>
+          <el-table-column prop="assessment" label="影响判定" min-width="145" />
           <el-table-column prop="issue_status" label="样本状态" width="110">
             <template #default="{ row }">
               <el-tag v-if="row.issue_status" :type="issueStatusTag(row.issue_status)" size="small" effect="plain">
@@ -144,6 +160,9 @@
             </template>
           </el-table-column>
           <el-table-column prop="suggestion" label="建议操作" min-width="220" show-overflow-tooltip />
+          <el-table-column label="质检批次" width="105">
+            <template #default="{ row }">{{ row.quality_run_id ? `#${row.quality_run_id}` : '—' }}</template>
+          </el-table-column>
           <el-table-column label="修复去向" width="120">
             <template #default="{ row }">
               {{ row.repaired_to_version_id ? `→ 版本#${row.repaired_to_version_id}` : '-' }}
@@ -173,6 +192,7 @@ const issueId = ref(null)
 const result = ref(null)
 const loading = ref(false)
 const chartRef = ref(null)
+const purposeLabels = { train: '训练', val: '验证', test: '测试', baseline: '基线' }
 const states = {same:'与源一致', changed:'内容已变', absent:'无此编号', unknown:'无法核对'}
 const experiments = computed(() => result.value?.nodes.filter(n => n.node_type === 'experiment') || [])
 let chart = null
@@ -193,6 +213,11 @@ const sampleResult = ref(null)
 
 /** 影响分析行（后端已按 filter 过滤 impact_rows） */
 const sampleRows = computed(() => sampleResult.value?.impact_rows || [])
+const historicalExperimentCount = computed(() => new Set(
+  sampleRows.value
+    .filter(row => row.issue_status === 'repaired' && row.experiment_id != null)
+    .map(row => row.experiment_id)
+).size)
 
 const riskTagType = (risk) => {
   if (risk === '高') return 'danger'
@@ -228,7 +253,7 @@ const renderChart = () => {
   if (chart) chart.dispose()
   chart = echarts.init(chartRef.value)
 
-  const nodes = result.value.nodes.map(n => ({
+  const nodes = [...new Map(result.value.nodes.map(n => [`${n.node_type}_${n.node_id}`, n])).values()].map(n => ({
     id: `${n.node_type}_${n.node_id}`,
     name: n.label,
     symbolSize: n.depth === 0 ? 60 : 40,
@@ -286,17 +311,21 @@ const exportSampleCsv = () => {
     const s = val === null || val === undefined ? '' : String(val)
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
   }
-  const header = ['样本编号', '数据版本', '实验名称', '严重度', '异常状态', '风险等级', '建议操作', '修复版本ID']
+  const header = ['样本编号', '版本ID', '数据版本', '实验名称', '用途', '严重度', '异常状态', '影响判定', '风险等级', '质检批次ID', '建议操作', '修复版本ID']
   const lines = [header.join(',')]
   sampleRows.value.forEach((r) => {
     lines.push([
       sampleResult.value.sample?.sample_no || sampleNo.value,
+      r.version_id,
       r.version_no,
       // 与页面表格口径一致：无实验引用（experiment_id 为 null）时不拼「实验#null」
       r.experiment_name || (r.experiment_id ? `实验#${r.experiment_id}` : '—（未被实验引用）'),
+      purposeLabels[r.purpose] || '',
       r.severity,
       r.issue_status,
+      r.assessment,
       r.risk,
+      r.quality_run_id,
       r.suggestion,
       r.repaired_to_version_id ?? '',
     ].map(esc).join(','))

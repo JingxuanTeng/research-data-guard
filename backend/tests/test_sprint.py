@@ -1,6 +1,6 @@
 """冲刺增量（T02 后端）端点测试。
 
-原则：只读 + 越权 403（在写库前被拒绝），不污染演示数据；写端点仅覆盖到 403/422/404 边界。
+原则：以只读和写端点边界检查为主；临时构造的血缘测试数据在同一事务内回滚。
 依赖：13_sprint_enhance.sql 已执行（新列/新表/新视图/新函数/新过程）。
 运行：cd backend && .venv312/Scripts/python.exe -m pytest tests -q
 """
@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from app.main import app
-from app.core.database import SessionLocal
+from app.core.database import SessionLocal, get_db
 
 client = TestClient(app, raise_server_exceptions=False)
 
@@ -186,6 +186,35 @@ def test_sample_lineage(admin_token):
     assert data["sample"]["sample_no"] == "S003"
     assert data["versions"], "样本应出现在版本链中"
     assert data["impact_rows"], "样本应有异常/实验影响事实"
+
+
+def test_lineage_keeps_historical_risk_for_each_experiment_input(admin_token, monkeypatch):
+    with SessionLocal() as db:
+        # 让测试请求共用事务，退出时回滚额外的数据版本绑定。
+        db.execute(text(
+            "INSERT INTO experiment_version (experiment_id, version_id, purpose) "
+            "VALUES (1, 2, 'val') ON DUPLICATE KEY UPDATE purpose = 'val'"
+        ))
+        monkeypatch.setitem(app.dependency_overrides, get_db, lambda: db)
+
+        response = client.get("/api/v1/lineage/impact", params={"version_id": 1}, headers=auth(admin_token))
+        assert response.status_code == 200, response.text
+        inputs = {
+            node["parent_id"]: node["purpose"] for node in response.json()["data"]["nodes"]
+            if node["node_type"] == "experiment" and node["node_id"] == 1
+        }
+        assert inputs == {1: "train", 2: "val"}
+
+        response = client.get("/api/v1/lineage/sample/S003", headers=auth(admin_token))
+        assert response.status_code == 200, response.text
+        rows = [r for r in response.json()["data"]["impact_rows"] if r["experiment_id"] == 1]
+        historical = next(r for r in rows if r["version_id"] == 1 and r["issue_status"] == "repaired")
+        repaired_input = next(r for r in rows if r["version_id"] == 2)
+        assert historical["assessment"] == "历史输入待复核"
+        assert historical["risk"] == "高"
+        assert historical["repaired_to_version_id"] == 2
+        assert repaired_input["purpose"] == "val"
+        assert repaired_input["assessment"] != "历史输入待复核"
 
 
 def test_sample_lineage_filter_and_404(admin_token):

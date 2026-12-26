@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.config import settings
 from app.core.lab_db import backup_dir_path
 from app.main import app
 
@@ -453,6 +454,7 @@ def test_backup_guard_and_download_404(admin_token):
 # ------------------------------------------------------------
 # 8. Tab f 自主存取控制实验
 # ------------------------------------------------------------
+@pytest.mark.skipif(not settings.LAB_DEMO_DATABASE_URL, reason="需从 MySQL 本机连接 ACL 演示账号")
 def test_acl_cycle(admin_token, admin_conn_ready):
     h = _auth(admin_token)
 

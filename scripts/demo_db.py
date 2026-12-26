@@ -73,15 +73,20 @@ def start():
                 raise SystemExit("数据库目录不匹配，已取消导入。")
     init.unlink()
     cli = [str(BIN / "mysql.exe"), f"--defaults-file={client}", "--default-character-set=utf8mb4"]
-    for number in range(1, 12):
-        script, = (ROOT / "backend" / "sql").glob(f"{number:02}_*.sql")
-        subprocess.run(cli, input=script.read_bytes(), stdout=subprocess.DEVNULL, check=True)
-    for name in ("13_sprint_enhance.sql", "14_sprint_seed.sql"):
-        script = ROOT / "backend" / "sql" / name
-        subprocess.run(cli, input=script.read_bytes(), stdout=subprocess.DEVNULL, check=True)
+    sql_dir = ROOT / "backend" / "sql"
+    for name in (sql_dir / "bootstrap.txt").read_text(encoding="ascii").splitlines():
+        subprocess.run(cli, input=(sql_dir / name).read_bytes(), stdout=subprocess.DEVNULL, check=True)
+
+    accounts = (
+        ("DATABASE_URL", "rdg_app"),
+        ("READONLY_DATABASE_URL", "rdg_ai_ro"),
+        ("LAB_ADMIN_DATABASE_URL", "rdg_lab_admin"),
+        ("BACKUP_DATABASE_URL", "rdg_backup"),
+        ("LAB_DEMO_DATABASE_URL", "rdg_lab_demo"),
+    )
     lines = []
     with connect("root", password) as connection, connection.cursor() as cursor:
-        for key, user in (("DATABASE_URL", "rdg_app"), ("READONLY_DATABASE_URL", "rdg_ai_ro")):
+        for key, user in accounts:
             secret = secrets.token_hex(20)
             cursor.execute("ALTER USER %s@'localhost' IDENTIFIED BY %s", (user, secret))
             lines.append(f"{key}=mysql+pymysql://{user}:{secret}@127.0.0.1:{PORT}/research_data_guard?charset=utf8mb4")
