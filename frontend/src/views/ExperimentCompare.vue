@@ -58,6 +58,8 @@
 <script setup>
 import { ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import api from '../api'
+import { useRoute } from 'vue-router'
+const route = useRoute()
 import { ElMessage } from '../plugins/services'
 import echarts, { getChartTokens } from '../utils/echarts'
 import { currentTheme } from '../utils/theme'
@@ -175,6 +177,13 @@ watch(currentTheme, () => {
 onMounted(async () => {
   window.addEventListener('resize', handleResize)
   await fetchExperiments()
+  const a = Number(route.query.a)
+  const b = Number(route.query.b)
+  if (a && b && [a, b].every(id => experiments.value.some(e => e.experiment_id === id))) {
+    expA.value = a
+    expB.value = b
+    await compare()
+  }
 })
 
 onBeforeUnmount(() => {

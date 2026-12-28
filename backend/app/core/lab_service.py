@@ -55,7 +55,7 @@ BUSINESS_TABLES: tuple[str, ...] = (
     "experiment", "experiment_config", "experiment_metric", "experiment_version",
     "import_batch", "import_file", "project", "project_member", "quality_check_run",
     "quality_issue", "quality_rule", "repair_record", "sample_record",
-    "sample_record_hist", "sys_user",
+    "sample_record_hist", "sys_user", "experiment_review", "review_event",
 )
 LAB_TABLES: tuple[str, ...] = (
     "lab_view_dataset", "lab_hash_demo", "lab_ref_parent", "lab_ref_child",
@@ -286,7 +286,7 @@ LAB_CATALOG: list[dict] = [
      "expect_errno": 0, "expect_msg": "生成 .sql 备份文件（>100 KB）", "note": "与 backup_db.ps1 一致；本处补 --no-tablespaces 以便最小权限账号可用"},
     {"tab": "e", "id": "e_restore", "title": "客户端工具恢复（mysql）", "sql_file": "15_lab_center.sql",
      "snippet": "mysql -h 127.0.0.1 -P 3306 -u rdg_lab_admin -p research_data_guard < backups\\research_data_guard_YYYYMMDD_HHMMSS.sql",
-     "expect_errno": 0, "expect_msg": "20 张业务表齐全、基线 6 项守恒", "note": "系统内恢复先做 pre_restore 快照并剥离 DEFINER；需手输 RESTORE"},
+     "expect_errno": 0, "expect_msg": "22 张业务表齐全、基线 6 项守恒", "note": "系统内恢复先做 pre_restore 快照并剥离 DEFINER；需手输 RESTORE"},
     {"tab": "f", "id": "f_grant", "title": "自主存取控制·授予", "sql_file": "15_lab_center.sql",
      "snippet": "GRANT SELECT ON research_data_guard.lab_acl_demo TO 'rdg_lab_demo'@'localhost'",
      "expect_errno": 0, "expect_msg": "授予后 rdg_lab_demo 读 lab_acl_demo 返回 2 行", "note": "初始仅 USAGE，故未授权读取为 1142"},
@@ -744,7 +744,7 @@ def list_indexes() -> dict:
     for i in items:
         type_dist[i["index_type"]] = type_dist.get(i["index_type"], 0) + 1
     return {
-        "scope": "20 张业务表（不含 lab_* / backup_*）",
+        "scope": "22 张业务表（不含 lab_* / backup_*）",
         "stats": stats,
         "source_breakdown": {k: stats[k] for k in ("explicit_idx", "inline_pk", "inline_uk", "inline_fk")},
         "type_distribution": type_dist,
@@ -1667,7 +1667,7 @@ def _do_restore(db: Any, backup_id: int, file_name: str, target: Path, operator_
     except Exception:  # noqa: BLE001 —— 重授失败不影响恢复结果，但需留痕
         logger.exception("恢复后重授 rdg_ro 例程级 EXECUTE 失败")
 
-    # 步骤 f：校验 20 张业务表存在 + 基线守恒
+    # 步骤 f：校验 22 张业务表存在 + 基线守恒
     with app_conn() as conn:
         cur = conn.cursor()
         cur.execute(

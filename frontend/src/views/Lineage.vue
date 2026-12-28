@@ -137,7 +137,15 @@
           <el-table-column label="用途" width="90">
             <template #default="{ row }">{{ purposeLabels[row.purpose] || '—' }}</template>
           </el-table-column>
-          <el-table-column prop="assessment" label="影响判定" min-width="145" />
+          <el-table-column label="影响判定" min-width="145">
+            <template #default="{ row }">
+              <el-button v-if="row.experiment_id && row.repair_id" link type="primary"
+                @click="$router.push({ path: '/reviews', query: { experiment: row.experiment_id, repair: row.repair_id } })">
+                {{ row.assessment }} ↗
+              </el-button>
+              <span v-else>{{ row.assessment }}</span>
+            </template>
+          </el-table-column>
           <el-table-column prop="issue_status" label="样本状态" width="110">
             <template #default="{ row }">
               <el-tag v-if="row.issue_status" :type="issueStatusTag(row.issue_status)" size="small" effect="plain">
@@ -215,7 +223,7 @@ const sampleResult = ref(null)
 const sampleRows = computed(() => sampleResult.value?.impact_rows || [])
 const historicalExperimentCount = computed(() => new Set(
   sampleRows.value
-    .filter(row => row.issue_status === 'repaired' && row.experiment_id != null)
+    .filter(row => row.issue_status === 'repaired' && row.experiment_id != null && row.review_status !== 'closed')
     .map(row => row.experiment_id)
 ).size)
 

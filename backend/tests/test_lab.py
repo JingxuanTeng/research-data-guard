@@ -163,8 +163,8 @@ def test_overview_baseline(admin_token):
     assert items["sys_user"]["actual"] == "3"
     assert all(i["ok"] for i in baseline["items"])
     counts = d["object_counts"]
-    assert counts["base_tables"] >= 28
-    assert counts["business_tables"] == 20
+    assert counts["base_tables"] >= 30
+    assert counts["business_tables"] == 22
     assert counts["lab_tables"] == 6
     assert counts["backup_tables"] == 2
     assert counts["views"] >= 14
@@ -244,14 +244,14 @@ def test_indexes_stats(admin_token):
     assert r.status_code == 200, r.text
     d = r.json()["data"]
     stats = d["stats"]
-    assert stats["total"] == 61
-    assert stats["unique"] == 29
-    assert stats["composite"] == 21
-    assert stats["explicit_idx"] == 18
-    assert stats["inline_pk"] == 20
-    assert stats["inline_uk"] == 9
-    assert stats["inline_fk"] == 14
-    assert len(d["items"]) == 61
+    assert stats["total"] == 69
+    assert stats["unique"] == 33
+    assert stats["composite"] == 24
+    assert stats["explicit_idx"] == 19
+    assert stats["inline_pk"] == 22
+    assert stats["inline_uk"] == 11
+    assert stats["inline_fk"] == 17
+    assert len(d["items"]) == 69
     # 业务表（不含 lab_*/backup_*）不应出现 HASH
     assert all(i["index_type"] == "BTREE" for i in d["items"])
 

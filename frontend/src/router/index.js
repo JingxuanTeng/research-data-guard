@@ -1,7 +1,7 @@
 import { createRouter, createWebHistory, createMemoryHistory } from 'vue-router'
 
 /**
- * 路由表：11 项主导航 + 全部旧路由保留（别名/子入口，不做 404）。
+ * 路由表：12 项主导航 + 全部旧路由保留（别名/子入口，不做 404）。
  *
  * 主导航：
  *   工作台 /dashboard · 项目管理 /projects · 数据资产 /datasets · 质量治理 /quality ·
@@ -39,6 +39,7 @@ const routes = [
   { path: '/experiments/compare', name: 'ExperimentCompare', component: () => import('../views/ExperimentCompare.vue') },
 
   // —— 数据血缘 / AI / 系统管理 ——
+  { path: '/reviews', name: 'Reviews', component: () => import('../views/Reviews.vue') },
   { path: '/lineage', name: 'Lineage', component: () => import('../views/Lineage.vue') },
   { path: '/ai', name: 'AiAnalysis', component: () => import('../views/AiAnalysis.vue') },
   { path: '/system', name: 'System', component: () => import('../views/System.vue') },
@@ -55,7 +56,7 @@ const routes = [
 
 const router = createRouter({
   // 浏览器用 WebHistory；Node 自测脚本（vite ssrLoadModule，无 window）退回 memory history，
-  // 仅用于校验 11 项导航路径均能解析到真实路由（不命中兜底 /:pathMatch(.*)*）。
+  // 仅用于校验 12 项导航路径均能解析到真实路由（不命中兜底 /:pathMatch(.*)*）。
   history: typeof window === 'undefined' ? createMemoryHistory() : createWebHistory(),
   routes,
 })

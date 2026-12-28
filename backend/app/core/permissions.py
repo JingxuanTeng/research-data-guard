@@ -24,6 +24,8 @@ PERMISSION_MATRIX: dict[str, str] = {
     "发布": "reviewer",
     "豁免": "reviewer",
     "归档": "owner",
+    "分派复核": "reviewer",
+    "登记复跑": "editor",
     "成员管理": "owner",
 }
 

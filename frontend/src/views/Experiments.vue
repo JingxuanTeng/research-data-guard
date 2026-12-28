@@ -7,6 +7,7 @@
           <p class="exp-sub">关联数据版本，记录实验参数与运行环境，对比关键指标。</p>
         </div>
         <div>
+          <el-button @click="$router.push('/reviews')">实验复核</el-button>
           <el-button @click="$router.push('/experiments/compare')">实验对比</el-button>
           <el-button type="primary" @click="openCreate">新建实验</el-button>
         </div>
@@ -188,6 +189,7 @@
         </template>
       </div>
       <template #footer>
+        <el-button v-if="detail" type="primary" @click="downloadExperiment(detail.experiment_id)">导出复现包 ZIP</el-button>
         <el-button @click="detailVisible = false">关闭</el-button>
       </template>
     </el-dialog>
@@ -215,6 +217,10 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import api from '../api'
+import { useRoute } from 'vue-router'
+import { downloadExperiment } from '../utils/experimentPackage'
+
+const route = useRoute()
 import { ElMessage } from '../plugins/services'
 
 const experiments = ref([])
@@ -436,6 +442,9 @@ const saveMetrics = async () => {
 onMounted(async () => {
   await loadOptions()
   await fetch()
+  const selected = experiments.value.find(e => e.experiment_id === Number(route.query.id))
+  if (selected && route.query.metrics && selected.status === 'running') addMetrics(selected)
+  else if (selected) await openDetail(selected)
 })
 </script>
 

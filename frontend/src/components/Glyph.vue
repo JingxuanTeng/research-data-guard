@@ -7,6 +7,7 @@ const shapes = {
   quality: 'm12 2 8 3v6q0 7-8 11-8-4-8-11V5z M8.5 11.5l2.5 2.5 5-5',
   versions: 'm2 7 10-5 10 5-10 5z M2 12l10 5 10-5 M2 17l10 5 10-5',
   experiments: 'M8 3h8 M10 3v6L4 19q-1 2 2 2h12q3 0 2-2L14 9V3 M8 13h8',
+  reviews: 'M9 5H5v16h14V5h-4M9 3h6v4H9zM8 13l3 3 5-6',
   lineage: 'M9 3h6v5H9z M3 16h6v5H3z M15 16h6v5h-6z M12 8v4 M6 16v-4h12v4',
   ai: 'M10 4Q11 13 19 14Q11 15 10 22Q9 15 2 14Q9 13 10 4Z M18 2Q18 6 22 6Q18 6 18 10Q18 6 14 6Q18 6 18 2Z',
   system:

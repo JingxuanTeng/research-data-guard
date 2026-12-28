@@ -151,6 +151,15 @@ def workbench(
     user: SysUser = Depends(get_current_user),
 ):
     """工作台统计：异常率排名 / 治理总分趋势 / 最近质检。"""
+    access = """
+        WHERE (:admin OR EXISTS (
+          SELECT 1 FROM project_member m WHERE m.project_id=d.project_id AND m.user_id=:uid
+        ))
+    """
+    params = {"admin": user.role == "admin", "uid": user.user_id}
+    if project_id is not None:
+        access += " AND d.project_id=:pid"
+        params["pid"] = project_id
     # 1. 异常率排名（v_quality_dashboard）
     dash_sql = """
         SELECT d.project_id, qd.dataset_id, qd.dataset_name, qd.version_id, qd.version_no,
@@ -160,10 +169,7 @@ def workbench(
           FROM v_quality_dashboard qd
           JOIN dataset d ON d.dataset_id = qd.dataset_id
     """
-    params = {}
-    if project_id:
-        dash_sql += " WHERE d.project_id = :pid"
-        params["pid"] = project_id
+    dash_sql += access
     dash_sql += " ORDER BY qd.issue_rate_pct DESC, open_count DESC"
     dash = db.execute(text(dash_sql), params).mappings().all()
 
@@ -181,16 +187,13 @@ def workbench(
     # 2. 治理总分趋势（每版本当前分，dataset_version.quality_score）
     score_sql = """
         SELECT d.dataset_id, d.name AS dataset_name, v.version_id, v.version_no,
-               v.status AS version_status, COALESCE(v.quality_score, 100.00) AS current_score
+               v.status AS version_status, v.quality_score AS current_score
           FROM dataset_version v
           JOIN dataset d ON d.dataset_id = v.dataset_id
     """
-    score_params = {}
-    if project_id:
-        score_sql += " WHERE d.project_id = :pid"
-        score_params["pid"] = project_id
+    score_sql += access
     score_sql += " ORDER BY v.version_id"
-    score_rows = db.execute(text(score_sql), score_params).mappings().all()
+    score_rows = db.execute(text(score_sql), params).mappings().all()
     score_trend = [
         {**dict(r), "current_score": float(r["current_score"]) if r["current_score"] is not None else None}
         for r in score_rows
@@ -201,19 +204,10 @@ def workbench(
         SELECT q.run_id, q.version_id, q.dataset_id, q.score, q.issue_count,
                q.sample_total, q.triggered_by, q.run_at
           FROM quality_check_run q
-    """
-    run_params = {}
-    if project_id:
-        run_sql = """
-            SELECT q.run_id, q.version_id, q.dataset_id, q.score, q.issue_count,
-                   q.sample_total, q.triggered_by, q.run_at
-              FROM quality_check_run q
-              JOIN dataset d ON d.dataset_id = q.dataset_id
-             WHERE d.project_id = :pid
-        """
-        run_params["pid"] = project_id
+          JOIN dataset d ON d.dataset_id = q.dataset_id
+    """ + access
     run_sql += " ORDER BY q.run_at DESC LIMIT 20"
-    run_rows = db.execute(text(run_sql), run_params).mappings().all()
+    run_rows = db.execute(text(run_sql), params).mappings().all()
     recent_runs = [
         {**dict(r), "score": float(r["score"]) if r["score"] is not None else None,
          "run_at": str(r["run_at"])}

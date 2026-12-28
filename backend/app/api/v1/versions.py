@@ -1,13 +1,12 @@
 """版本管理接口"""
-import csv
 import io
-import json
 import re
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 from app.core.database import get_db
+from app.core.reproduction import write_samples
 from app.core.deps import get_current_user
 from app.core.permissions import require_dataset_role, require_version_role
 from app.models.sys_user import SysUser
@@ -243,20 +242,8 @@ def export_version_samples(version_id: int, db: Session = Depends(get_db), user:
         raise HTTPException(status_code=404, detail="版本不存在")
 
     require_version_role(db, user, version_id, "viewer")
-    from app.models.sample_record import SampleRecord
-    samples = db.query(SampleRecord).filter(SampleRecord.version_id == version_id) \
-        .order_by(SampleRecord.sample_id).all()
-
     buf = io.StringIO()
-    writer = csv.writer(buf)
-    writer.writerow(["sample_no", "image_path", "label", "bbox_json", "numeric_value", "is_valid"])
-    for s in samples:
-        writer.writerow([
-            s.sample_no, s.image_path or "", s.label or "",
-            json.dumps(s.bbox_json, ensure_ascii=False) if s.bbox_json is not None else "",
-            s.numeric_value, s.is_valid,
-        ])
-
+    write_samples(db, version_id, buf)
     content = "\ufeff" + buf.getvalue()
     filename = f"{v.version_no}-samples.csv"
     return Response(

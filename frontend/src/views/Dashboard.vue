@@ -18,11 +18,19 @@
             </div>
           </div>
 
+          <router-link class="review-summary" v-if="reviewCounts" to="/reviews">
+            <strong>实验复核</strong>
+            <span>待分派 {{ reviewCounts.pending }}</span>
+            <span>复核中 {{ reviewCounts.reviewing }}</span>
+            <span>对照中 {{ reviewCounts.comparing }}</span>
+            <span>已结案 {{ reviewCounts.closed }}</span>
+            <b>进入复核 →</b>
+          </router-link>
           <el-row :gutter="16">
             <el-col :span="14">
               <div class="dash-chart-card">
                 <h3>各版本质量分</h3>
-                <p class="chart-note">未评分版本按 100 分显示</p>
+                <p class="chart-note">{{ wb.score_trend.filter(v => v.current_score == null).length }} 个版本尚无评分，图中留空</p>
                 <div v-loading="wbLoading" class="dash-chart-wrap-inner">
                   <div v-show="wb.score_trend.length > 0" ref="wbScoreRef" class="dash-chart"></div>
                   <el-empty
@@ -200,6 +208,7 @@ const activeTab = ref('workbench')
 // ---------------- 工作台（/stats/workbench） ----------------
 const wb = ref({ anomaly_ranking: [], score_trend: [], recent_runs: [] })
 const wbLoading = ref(false)
+const reviewCounts = ref(null)
 const wbScoreRef = ref(null)
 const wbRankRef = ref(null)
 let wbScoreChart = null
@@ -298,7 +307,7 @@ const renderWbScore = async () => {
         type:'linear', x:0, y:0, x2:0, y2:1,
         colorStops:[{ offset:0, color:'#64d9b97a' },{ offset:1, color:'#64d9b903' }]
       }},
-      data: rows.map((r) => Number(r.current_score ?? 0)),
+      data: rows.map((r) => r.current_score),
     }],
   }, true)
   wbScoreChart.resize()
@@ -346,7 +355,11 @@ const renderWbRank = async () => {
 const fetchWorkbench = async () => {
   wbLoading.value = true
   try {
-    const res = await api.get('/stats/workbench')
+    const [res, reviews] = await Promise.all([
+      api.get('/stats/workbench'),
+      api.get('/reviews', { params: { size: 1 } }).catch(() => null),
+    ])
+    reviewCounts.value = reviews?.data.data.counts
     const data = res.data.data || {}
     wb.value = {
       anomaly_ranking: data.anomaly_ranking || [],
@@ -634,6 +647,12 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.review-summary {
+  display:flex; align-items:center; flex-wrap:wrap; gap:10px 22px;
+  background:var(--rdg-primary-soft); border-radius:10px;
+  margin:0 0 18px; padding:14px 18px; color:var(--rdg-text);
+}
+.review-summary b { margin-left:auto; color:var(--rdg-primary); }
 .dash-toolbar {
   display: flex;
   align-items: center;

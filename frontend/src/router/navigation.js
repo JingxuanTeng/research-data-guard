@@ -14,6 +14,7 @@ export const groups = [
       ['versions', '版本管理'],
       ['experiments', '实验管理'],
       ['lineage', '数据血缘'],
+      ['reviews', '实验复核'],
       ['ai', 'AI 智能助手'],
     ],
   ],

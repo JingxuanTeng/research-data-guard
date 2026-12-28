@@ -1,4 +1,5 @@
 """Start the loopback-only Windows demo database. Seed only a newly created instance."""
+import argparse
 import os
 from pathlib import Path
 import secrets
@@ -94,5 +95,24 @@ def start():
         print(*lines, "SECRET_KEY=" + secrets.token_hex(32), sep="\n", file=output)
 
 
+def upgrade_reviews():
+    """仅在仓库自己的演示实例中升级，保留用户录入的业务数据。"""
+    location = LEGACY if (LEGACY / "data").is_dir() else DEMO
+    client = location / "client.ini"
+    if not client.is_file():
+        raise SystemExit("缺少本仓库演示库连接文件，无法确认实例归属。")
+    cli = [str(BIN / "mysql.exe"), f"--defaults-file={client}", "--default-character-set=utf8mb4"]
+    actual = subprocess.check_output([*cli, "-N", "-e", "SELECT @@datadir"]).decode().strip()
+    if not (location / "data").samefile(actual):
+        raise SystemExit("演示数据库目录不匹配，停止升级。")
+    sql = ROOT / "backend" / "sql" / "16_reviews.sql"
+    subprocess.run(cli, input=sql.read_bytes(), check=True)
+
+
 if __name__ == "__main__":
-    start()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--upgrade-reviews", action="store_true")
+    if parser.parse_args().upgrade_reviews:
+        upgrade_reviews()
+    else:
+        start()

@@ -9,7 +9,7 @@
       <div class="li-chip"><span class="li-chip-num">{{ stats.explicit_idx }}</span><span class="li-chip-label">显式 idx_* 索引</span></div>
     </div>
     <p class="li-note">
-      口径：20 张业务表（不含 lab_* / backup_*）= 主键 {{ stats.inline_pk }} + 唯一键 {{ stats.inline_uk }} +
+      口径：22 张业务表（不含 lab_* / backup_*）= 主键 {{ stats.inline_pk }} + 唯一键 {{ stats.inline_uk }} +
       显式 idx_* {{ stats.explicit_idx }} + 外键自动索引 {{ stats.inline_fk }} = {{ stats.total }}；
       业务表索引类型全部 BTREE，HASH 仅存在于下方 <span class="mono">lab_hash_demo</span>。
     </p>

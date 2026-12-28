@@ -1,7 +1,14 @@
 """实验接口"""
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from fastapi.responses import StreamingResponse
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+from starlette.background import BackgroundTask
+
+from app.core.reproduction import build_package
+from app.models.audit_log import AuditLog
+from app.models.project import ProjectMember
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.core.permissions import require_project_role
@@ -40,7 +47,7 @@ def _experiment_detail(db: Session, experiment_id: int) -> dict:
         "status": e.status,
         "created_by": e.created_by,
         "created_at": str(e.created_at),
-        "versions": [{"version_id": v.version_id, "purpose": v.purpose} for v in versions],
+        "versions": [{"version_id": v.version_id, "purpose": v.purpose} for v in versions] or [{"version_id": e.version_id, "purpose": "train"}],
         "config": ExperimentConfigOut.model_validate(config).model_dump() if config else None,
     }
 
@@ -48,6 +55,10 @@ def _experiment_detail(db: Session, experiment_id: int) -> dict:
 @router.get("")
 def list_experiments(project_id: int | None = None, db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
     q = db.query(Experiment)
+    if user.role != "admin":
+        q = q.join(ProjectMember, ProjectMember.project_id == Experiment.project_id).filter(
+            ProjectMember.user_id == user.user_id
+        )
     if project_id:
         q = q.filter(Experiment.project_id == project_id)
     exps = q.order_by(Experiment.created_at.desc()).all()
@@ -116,19 +127,38 @@ def add_metrics(req: MetricInput, db: Session = Depends(get_db), user: SysUser =
     e = db.query(Experiment).filter(Experiment.experiment_id == req.experiment_id).first()
     if not e:
         raise HTTPException(status_code=404, detail="实验不存在")
+    require_project_role(db, user, e.project_id, "editor")
+    if not req.metrics:
+        raise HTTPException(422, "请至少录入一项指标")
+    seen = set()
     for m in req.metrics:
+        key = (m.metric_name.strip().casefold(), m.split)
+        if not key[0] or len(m.metric_name) > 64 or m.split not in ("train", "val", "test"):
+            raise HTTPException(422, "请核对指标名和数据划分")
+        if not -999999.9999 <= m.metric_value <= 999999.9999:
+            raise HTTPException(422, "指标值超出数据库记录范围")
+        if key in seen:
+            raise HTTPException(422, "同一划分的指标名重复")
+        seen.add(key)
         metric = ExperimentMetric(
             experiment_id=req.experiment_id,
-            metric_name=m.metric_name, split=m.split, metric_value=m.metric_value,
+            metric_name=m.metric_name.strip(), split=m.split, metric_value=m.metric_value,
         )
         db.add(metric)
     e.status = "completed"
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if exc.orig.args[0] == 1062:
+            raise HTTPException(409, "实验已记录同名同划分指标，请刷新核对") from exc
+        raise
     return success(data={"experiment_id": e.experiment_id, "status": e.status, "metric_count": len(req.metrics)})
 
 
 @router.get("/{experiment_id}/metrics")
 def get_metrics(experiment_id: int, db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
+    _require_experiment(db, user, experiment_id)
     metrics = db.query(ExperimentMetric).filter(ExperimentMetric.experiment_id == experiment_id).all()
     return success(data=[{
         "metric_name": m.metric_name, "split": m.split,
@@ -139,6 +169,8 @@ def get_metrics(experiment_id: int, db: Session = Depends(get_db), user: SysUser
 @router.get("/compare")
 def compare_experiments(a: int, b: int, db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
     """调用存储过程 sp_compare_experiment 对比两个实验指标"""
+    _require_experiment(db, user, a)
+    _require_experiment(db, user, b)
     result = db.execute(text("CALL sp_compare_experiment(:a, :b)"), {"a": a, "b": b}).mappings().all()
     data = [CompareResult(
         exp_a_id=r["exp_a_id"], exp_b_id=r["exp_b_id"],
@@ -153,7 +185,30 @@ def compare_experiments(a: int, b: int, db: Session = Depends(get_db), user: Sys
 @router.get("/{experiment_id}")
 def get_experiment(experiment_id: int, db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
     """实验详情（含多版本绑定与复现配置）。"""
-    e = db.query(Experiment).filter(Experiment.experiment_id == experiment_id).first()
-    if not e:
-        raise HTTPException(status_code=404, detail="实验不存在")
+    _require_experiment(db, user, experiment_id)
     return success(data=_experiment_detail(db, experiment_id))
+
+
+def _require_experiment(db: Session, user: SysUser, experiment_id: int):
+    exp = db.get(Experiment, experiment_id)
+    if not exp:
+        raise HTTPException(404, "实验不存在")
+    require_project_role(db, user, exp.project_id, "viewer")
+
+
+@router.get("/{experiment_id}/package")
+def export_package(experiment_id: int, db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
+    _require_experiment(db, user, experiment_id)
+    archive = build_package(db, _experiment_detail(db, experiment_id))
+    try:
+        db.add(AuditLog(operator_id=user.user_id, entity_type="experiment", entity_id=experiment_id,
+                        action="package_export", detail="生成实验复现包"))
+        db.commit()
+    except Exception:
+        archive.close()
+        raise
+    return StreamingResponse(
+        iter(lambda: archive.read(128 * 1024), b""),
+        media_type="application/zip", background=BackgroundTask(archive.close),
+        headers={"Content-Disposition": f'attachment; filename="experiment-{experiment_id}.zip"'},
+    )

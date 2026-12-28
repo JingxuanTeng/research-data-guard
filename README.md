@@ -6,7 +6,7 @@
 
 - **前端**: Vue 3 + Element Plus + ECharts + Pinia + Vue Router
 - **后端**: FastAPI + SQLAlchemy ORM + PyMySQL + JWT
-- **数据库**: MySQL 8（**28 张基表** = 20 张业务表（含冷表 `audit_log_archive` 与冲刺新增 3 表：`quality_check_run`/`experiment_version`/`experiment_config`）+ 8 张实验中心支撑表（6 `lab_*` + 2 `backup_*`）；**77 索引**（业务表 61 全 BTREE + 实验支撑 16，含 1 个 HASH）；**14 视图**（13 业务 + 1 实验 `v_lab_dataset_basic`）；3 函数 + 8 存储过程 + 23 触发器 + 1 事件）
+- **数据库**: MySQL 8（**30 张基表** = 22 张业务表（含冷表 `audit_log_archive` 与冲刺新增 3 表：`quality_check_run`/`experiment_version`/`experiment_config`）+ 8 张实验中心支撑表（6 `lab_*` + 2 `backup_*`）；**85 索引**（业务表 69 全 BTREE + 实验支撑 16，含 1 个 HASH）；**14 视图**（13 业务 + 1 实验 `v_lab_dataset_basic`）；3 函数 + 8 存储过程 + 23 触发器 + 1 事件）
 
 ## 核心功能
 
@@ -40,7 +40,8 @@ research-data-guard/
 │   │   ├── 13_sprint_verify.sql   # 本冲刺自检（只读断言，不改结构/数据）
 │   │   ├── 14_sprint_seed.sql     # 演示数据种子（补齐 4 类规则 → 8 类全覆盖 + 演示 draft 版本 V1.2 + 一次质检，幂等）
 │   │   ├── 14_cleanup_exp3.sql    # 实验三并发实验残留清理（按 FK 顺序，DDL 账号执行，可选）
-│   │   └── 15_lab_center.sql      # 实验中心增量：+8 表（6 lab_* + 2 backup_*）+1 视图 v_lab_dataset_basic +3 账号（rdg_backup / rdg_lab_admin / rdg_lab_demo），幂等可重跑（需 root）
+│   │   ├── 15_lab_center.sql      # 实验中心增量：+8 表（6 lab_* + 2 backup_*）+1 视图 v_lab_dataset_basic +3 账号（rdg_backup / rdg_lab_admin / rdg_lab_demo），幂等可重跑（需 root）
+│   │   └── 16_reviews.sql         # 实验复核任务、事件和索引
 │   ├── app/
 │   │   ├── core/               # 配置、数据库、安全、依赖、统一错误处理（errors.py）
 │   │   ├── models/             # ORM 模型（19 张表；冷表 audit_log_archive 由归档过程直接 SQL 写入，不建 ORM 模型）
@@ -118,6 +119,7 @@ mysql -u root -p < backend/sql/13_sprint_enhance.sql
 mysql -u root -p < backend/sql/13_sprint_verify.sql
 mysql -u root -p < backend/sql/14_sprint_seed.sql
 mysql -u root -p < backend/sql/15_lab_center.sql   # 须用 root（含 SET PERSIST / 建账号 / 全局授权）
+mysql -u root -p < backend/sql/16_reviews.sql
 ```
 
 > `13_sprint_verify.sql` 只读自检（断言 32 项）；`14_sprint_seed.sql` 幂等，可重复执行；`14_cleanup_exp3.sql` 仅用于清理实验三并发实验的残留数据（按外键顺序，需 DDL 账号），常规初始化**不需要**执行；**`15_lab_center.sql` 幂等**（`CREATE TABLE IF NOT EXISTS` / `CREATE OR REPLACE VIEW` / `CREATE USER IF NOT EXISTS` / `INSERT ... WHERE NOT EXISTS`），可重复执行不重复种子；它含 `SET PERSIST log_bin_trust_function_creators = 1`、`CREATE USER` 与 `GRANT ... ON *.*`，**必须用 root（或具备 SYSTEM_VARIABLES_ADMIN / SYSTEM_USER / CREATE USER 的账号）执行**，因此不放入「最小权限账号」的常规脚本集合。
@@ -195,6 +197,16 @@ ECharts 采用**按需引入**（`src/utils/echarts.js` 只注册实际用到的
 - 在 V1.0 的 S003 异常旁选择「影响分析」，可核对最多 32 层后续版本及关联实验。相同编号的标签、图片路径、标注框和有效性都一致时标橙色。引用实验需要人工复核，不能据此判断实验指标变化的原因。
 - 在「版本对比」中选 V1.0 和 V1.1，搜索 S003 可定位标签和有效性的变化。
 - 新接口 `GET /api/v1/versions/{id}/quality-profile`，版本差异可传 `detailed=true`，血缘接口可在 `version_id` 外加 `issue_id`。
+
+## 实验复核与复现包
+
+本版增加「实验复核」导航（`/reviews`）。已完成 01–15 初始化的自建库执行一次 `mysql -u root -p < backend/sql/16_reviews.sql`。独立演示库用 `scripts/start.ps1 -Demo` 时自动补建复核表。全新演示库和 CI 使用 `backend/sql/bootstrap.txt`。升级前生成的备份缺少复核表及其记录，请按对应版本恢复后再执行增量脚本。
+
+1. 登录管理员，在「实验复核」查看 S003。系统按原始版本实际用途查找引用实验，匹配一条修复记录与一个实验。分派时创建 `experiment_review`，后续操作按修订号检查并发更新，写入 `review_event` 与审计日志。
+2. 分派给复核员，查看原值、修复值与质检批次。点击「解读影响」查看事实及建议。配置 `DEEPSEEK_API_KEY` 后使用已有模型接口解读用途、变动字段与指标，离线时显示规则结论和来源。未记录的质检结果会明确标出。
+3. 关联已使用 V1.1 的 E2，查看同名同划分的六项指标、复现配置和对比图。也可由编辑登记新复跑实验，原配置随记录复制，在外部训练环境运行后录入真实指标。
+4. 复核人或项目负责人选择结论并填写依据。「已完成对照」要求有可比实测指标、对照实验已完成，且修复版本含有原样本并无相关开放异常。「排除影响」需要记录判断依据。重开后可以继续处理，既往结案证据仍可查看。
+5. 在复核页或实验详情下载 ZIP。解压后打开 `report.html` 查看或打印报告，`manifest.json` 记录复现配置与缺失项，`inputs/` 保存各输入版本 CSV，`metrics.json` 和 `reviews.json` 保存指标、复核快照。图像和模型训练代码由实验负责人另行提供。可在解压目录执行 `sha256sum -c SHA256SUMS` 核对完整性。
 
 ## 答辩演示链路
 

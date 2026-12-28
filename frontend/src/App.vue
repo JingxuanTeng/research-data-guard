@@ -227,6 +227,7 @@ onUnmounted(() => {
               ['versions', '修复异常后发布版本'],
               ['experiments', '关联已发布的版本，记录实验指标'],
               ['lineage', '追踪数据变更影响的实验'],
+              ['reviews', '分派历史输入复核，核验复跑结果'],
             ]"
             :key="id"
             @click="visit('/' + id)"

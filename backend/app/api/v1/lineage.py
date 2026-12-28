@@ -106,6 +106,8 @@ def _sample_assessment(row) -> tuple[str, str, str]:
     status = row["issue_status"]
     severity = row["severity"]
     has_experiment = row["experiment_id"] is not None
+    if row["review_status"] == "closed":
+        return "低", "复核已结案", "查看复核记录中的处理依据与指标快照"
     if status == "open" or (status == "repaired" and has_experiment):
         risk = "高" if severity == "high" else "中"
         if status == "repaired":
@@ -167,10 +169,12 @@ def sample_lineage(
         SELECT vis.version_id, vis.version_no, vis.version_status,
                vis.experiment_id, vis.experiment_name,
                vis.issue_id, vis.severity, vis.issue_status,
-               vis.repair_id, vis.repaired_to_version_id,
+               vis.repair_id, vis.repaired_to_version_id, review.status AS review_status,
                COALESCE(ev.purpose, CASE WHEN vis.experiment_id IS NOT NULL THEN 'train' END) AS purpose,
                (SELECT MAX(run_id) FROM quality_check_run WHERE version_id = vis.version_id) AS quality_run_id
           FROM v_impact_sample vis
+          LEFT JOIN experiment_review review
+            ON review.repair_id = vis.repair_id AND review.experiment_id = vis.experiment_id
           LEFT JOIN experiment_version ev
             ON ev.version_id = vis.version_id AND ev.experiment_id = vis.experiment_id
          WHERE vis.sample_no = :sn AND vis.version_id IN :version_ids
@@ -196,6 +200,7 @@ def sample_lineage(
             "severity": r["severity"],
             "issue_status": status,
             "repair_id": r["repair_id"],
+            "review_status": r["review_status"],
             "repaired_to_version_id": r["repaired_to_version_id"],
             "purpose": r["purpose"],
             "quality_run_id": r["quality_run_id"],
