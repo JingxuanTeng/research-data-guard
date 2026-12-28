@@ -13,3 +13,4 @@
 14_sprint_seed.sql
 15_lab_center.sql
 16_reviews.sql
+17_publish_readiness.sql

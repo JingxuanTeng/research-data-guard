@@ -21,6 +21,7 @@
       <el-checkbox v-model="mine" @change="reload">分派给我</el-checkbox>
       <el-checkbox v-model="overdue" @change="reload">仅看逾期</el-checkbox>
       <el-button link @click="reset">清空筛选</el-button>
+      <el-tag v-if="targetVersion" closable @close="clearTarget">修复版本 #{{ targetVersion }}</el-tag>
     </div>
 
     <el-alert v-if="listError" type="error" :title="listError" :closable="false" />
@@ -235,7 +236,7 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import Glyph from '../components/Glyph.vue'
 import api, { errorMessage } from '../api'
 import { ElMessage } from '../plugins/services'
@@ -250,6 +251,8 @@ const actionNames = {
   rerun: '登记复跑实验', close: '复核结案', reopen: '重新打开',
 }
 const route = useRoute()
+const router = useRouter()
+const targetVersion = computed(() => Number(route.query.target) || undefined)
 const account = useUserStore()
 const items = ref([])
 const counts = ref({})
@@ -294,7 +297,7 @@ async function refresh(prefer = selected.value) {
   try {
     const params = {
       status: filter.value || undefined, mine: mine.value, overdue: overdue.value,
-      page: page.value, size: pageSize, search: search.value,
+      page: page.value, size: pageSize, search: search.value, target_version_id: targetVersion.value,
     }
     const { data } = await api.get('/reviews', { params })
     if (seq !== queueRequest) return
@@ -404,13 +407,19 @@ function move(step) {
   page.value += step
   refresh()
 }
+function clearTarget() {
+  const { target, ...query } = route.query
+  router.replace({ query })
+}
 function reset() {
   search.value = filter.value = ''
   mine.value = overdue.value = false
-  reload()
+  if (targetVersion.value) clearTarget()
+  else reload()
 }
 
 watch(() => route.query, async query => {
+  page.value = 1
   const experiment_id = Number(query.experiment)
   const repair_id = Number(query.repair)
   await refresh()

@@ -148,7 +148,7 @@ const definition = ref(null)
 const defLoading = ref('')
 const defOpen = ref(['def'])
 
-/** GET /lab/views：14 个视图的行数 / 可更新性 / 来源脚本 */
+/** GET /lab/views：列出视图行数 / 可更新性 / 来源脚本 */
 async function loadViews() {
   loading.value = true
   errorMsg.value = ''

@@ -38,7 +38,8 @@ class ReviewAction(BaseModel):
 @router.get("")
 def queue(
     status: Status | None = None, mine: bool = False, overdue: bool = False,
-    project_id: int | None = None, search: str = Query("", max_length=128),
+    project_id: int | None = None, target_version_id: int | None = Query(None, ge=1),
+    search: str = Query("", max_length=128),
     page: int = Query(1, ge=1), size: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_db), user: SysUser = Depends(get_current_user),
 ):
@@ -51,6 +52,9 @@ def queue(
     if project_id:
         conditions.append("project_id=:pid")
         params["pid"] = project_id
+    if target_version_id is not None:
+        conditions.append("target_id=:vid")
+        params["vid"] = target_version_id
     if search.strip():
         conditions.append("LOCATE(:keyword, CONCAT_WS(' ',sample_no,experiment_name,project_name,dataset_name))>0")
         params["keyword"] = search.strip()

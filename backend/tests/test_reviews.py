@@ -51,6 +51,9 @@ def action(client, revision, command, expected=200, **kwargs):
 def test_review_cycle_and_archive(client):
     queue = client.get(ROOT, params={"search": "S003", "status": "pending"}).json()["data"]
     assert queue["counts"]["pending"] >= 1
+    target = client.get(ROOT, params={"target_version_id": 2}).json()["data"]
+    assert [(row["experiment_id"], row["repair_id"]) for row in target["items"]] == [(1, 1)]
+    assert client.get(ROOT, params={"target_version_id": 999999}).json()["data"]["total"] == 0
     detail = client.get(ITEM).json()["data"]
     assert detail["item"]["purpose"] == "train"
     assert detail["sample"]["target_present"]

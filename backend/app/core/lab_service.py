@@ -76,8 +76,10 @@ LAB_VIEW_META: dict[str, dict] = {
     "updatable": True,
 }
 
-# 13 个业务视图（来源脚本为 01~13 实际 grep 结果）
+# 14 个业务视图与各自的定义脚本
 VIEW_META: dict[str, dict] = {
+    "v_publish_readiness": {"updatable": False, "source_script": "17_publish_readiness.sql",
+                            "summary": "发布检查：样本、质检批次、异常和豁免"},
     "v_experiment_compare": {"source_script": "03_view.sql", "summary": "实验指标对比（同指标/划分，A/B 差值与变化率）", "updatable": False},
     "v_experiment_overview": {"source_script": "11_immutability_and_ai_readonly.sql", "summary": "实验总览（项目/版本/指标）", "updatable": False},
     "v_impact_sample": {"source_script": "13_sprint_enhance.sql", "summary": "异常样本 → 版本 → 实验影响链", "updatable": False},
@@ -241,7 +243,7 @@ RESTORE_ROUTINE_REGRANTS: tuple[str, ...] = (
 LAB_CATALOG: list[dict] = [
     {"tab": "a", "id": "a_view_create", "title": "创建可更新视图", "sql_file": "15_lab_center.sql",
      "snippet": "CREATE OR REPLACE VIEW v_lab_dataset_basic AS\nSELECT id, dataset_code, name, description\n  FROM lab_view_dataset;",
-     "expect_errno": 0, "expect_msg": "Query OK；视图清单 14 行含 v_lab_dataset_basic", "note": "单表纯投影视图可更新：写视图即写基表"},
+     "expect_errno": 0, "expect_msg": "Query OK；视图清单 15 行含 v_lab_dataset_basic", "note": "单表纯投影视图可更新：写视图即写基表"},
     {"tab": "a", "id": "a_view_query", "title": "查询视图", "sql_file": "15_lab_center.sql",
      "snippet": "SELECT id, dataset_code, name, description FROM v_lab_dataset_basic ORDER BY id LIMIT 50",
      "expect_errno": 0, "expect_msg": "3 行：L-001 / L-002 / L-003", "note": "对比基表 lab_view_dataset 3 行"},

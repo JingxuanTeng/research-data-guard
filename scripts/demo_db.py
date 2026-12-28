@@ -95,7 +95,7 @@ def start():
         print(*lines, "SECRET_KEY=" + secrets.token_hex(32), sep="\n", file=output)
 
 
-def upgrade_reviews():
+def upgrade_demo():
     """仅在仓库自己的演示实例中升级，保留用户录入的业务数据。"""
     location = LEGACY if (LEGACY / "data").is_dir() else DEMO
     client = location / "client.ini"
@@ -105,14 +105,21 @@ def upgrade_reviews():
     actual = subprocess.check_output([*cli, "-N", "-e", "SELECT @@datadir"]).decode().strip()
     if not (location / "data").samefile(actual):
         raise SystemExit("演示数据库目录不匹配，停止升级。")
-    sql = ROOT / "backend" / "sql" / "16_reviews.sql"
-    subprocess.run(cli, input=sql.read_bytes(), check=True)
+    sql_dir = ROOT / "backend" / "sql"
+    subprocess.run(cli, input=(sql_dir / "16_reviews.sql").read_bytes(), check=True)
+    version = subprocess.check_output([
+        *cli, "-N", "-e",
+        "SELECT ROUTINE_COMMENT FROM information_schema.ROUTINES "
+        "WHERE ROUTINE_SCHEMA='research_data_guard' AND ROUTINE_NAME='sp_publish_version'",
+    ]).decode().strip()
+    if version != "release_readiness_v1":
+        subprocess.run(cli, input=(sql_dir / "17_publish_readiness.sql").read_bytes(), check=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--upgrade-reviews", action="store_true")
-    if parser.parse_args().upgrade_reviews:
-        upgrade_reviews()
+    parser.add_argument("--upgrade", "--upgrade-reviews", action="store_true")
+    if parser.parse_args().upgrade:
+        upgrade_demo()
     else:
         start()

@@ -8,10 +8,11 @@ from sqlalchemy import text
 from app.core.database import get_db
 from app.core.reproduction import write_samples
 from app.core.deps import get_current_user
-from app.core.permissions import require_dataset_role, require_version_role
+from app.core.permissions import ROLE_RANK, require_dataset_role, require_project_role, require_version_role, version_project_id
 from app.models.sys_user import SysUser
 from app.models.dataset_version import DatasetVersion
 from app.models.audit_log import AuditLog
+from app.models.project import ProjectMember
 from app.models.quality_rule import QualityCheckRun
 from app.api.v1.imports import _signal_message
 from app.schemas.version import VersionOut, PublishResult, RestoreRequest
@@ -187,6 +188,24 @@ def get_quality_score(version_id: int, db: Session = Depends(get_db), user: SysU
     })
 
 
+@router.get("/{version_id}/publish-readiness")
+def publish_readiness(version_id: int, db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
+    project_id = version_project_id(db, version_id)
+    if project_id is None:
+        raise HTTPException(404, "版本不存在")
+    require_project_role(db, user, project_id, "viewer")
+    row = db.execute(text("SELECT * FROM v_publish_readiness WHERE version_id=:vid"),
+                     {"vid": version_id}).mappings().one()
+    rank = ROLE_RANK["owner"]
+    if user.role != "admin":
+        member = db.get(ProjectMember, (project_id, user.user_id))
+        rank = ROLE_RANK.get(member.role, 0) if member else 0
+    return success(data={
+        **dict(row), "can_publish": rank >= ROLE_RANK["reviewer"],
+        "can_check": rank >= ROLE_RANK["editor"],
+    })
+
+
 @router.post("/{version_id}/publish")
 def publish_version(version_id: int, db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
     """调用存储过程 sp_publish_version 发布版本"""
@@ -196,19 +215,13 @@ def publish_version(version_id: int, db: Session = Depends(get_db), user: SysUse
     # 发布属于审核动作，需要 reviewer 及以上
     require_version_role(db, user, version_id, "reviewer")
 
-    if v.status != "draft":
-        raise HTTPException(status_code=409, detail=f"版本状态为{v.status}，无法发布")
-
-    if v.issue_open_count > 0:
-        raise HTTPException(status_code=409, detail=f"存在{v.issue_open_count}个未解决的open异常，无法发布")
-
     try:
         db.execute(text("CALL sp_publish_version(:vid, :oid)"),
                     {"vid": version_id, "oid": user.user_id})
         db.commit()
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=409, detail="发布失败，请刷新版本并检查发布条件")
+        raise HTTPException(status_code=409, detail=_signal_message(e, "发布失败，请刷新版本并检查发布条件"))
 
     v = db.query(DatasetVersion).filter(DatasetVersion.version_id == version_id).first()
     return success(data=PublishResult(

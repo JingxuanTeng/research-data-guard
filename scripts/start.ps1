@@ -133,8 +133,8 @@ if ($Demo -or $demoConfigured) {
         & $pythonExe (Join-Path $PSScriptRoot 'demo_db.py')
         if ($LASTEXITCODE -ne 0) { throw '演示库启动失败。请检查 MySQL 8 安装路径及配置。' }
     }
-    & $pythonExe (Join-Path $PSScriptRoot 'demo_db.py') --upgrade-reviews
-    if ($LASTEXITCODE -ne 0) { throw '复核表升级失败，请检查演示库目录和 MySQL 配置。' }
+    & $pythonExe (Join-Path $PSScriptRoot 'demo_db.py') --upgrade
+    if ($LASTEXITCODE -ne 0) { throw '演示库升级失败，请检查演示库目录和 MySQL 配置。' }
 } elseif ((Test-Path $envFile) -or $env:DATABASE_URL) {
     Write-Step "使用已配置的数据库，等待后端检查连接。"
 } else {

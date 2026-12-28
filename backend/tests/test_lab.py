@@ -167,7 +167,7 @@ def test_overview_baseline(admin_token):
     assert counts["business_tables"] == 22
     assert counts["lab_tables"] == 6
     assert counts["backup_tables"] == 2
-    assert counts["views"] >= 14
+    assert counts["views"] >= 15
     assert counts["lab_views"] == 1
     assert d["is_admin"] is True
     # 能力标志：DSN 已配置则应为 true（未配置时前端显示降级，不在此处强断言）
@@ -182,8 +182,9 @@ def test_views_list_and_rows(admin_token):
     r = client.get(f"{API}/lab/views", headers=h)
     assert r.status_code == 200, r.text
     d = r.json()["data"]
-    assert d["total"] == 14
+    assert d["total"] == 15
     names = {i["name"]: i for i in d["items"]}
+    assert names["v_publish_readiness"]["source_script"] == "17_publish_readiness.sql"
     assert "v_lab_dataset_basic" in names
     assert names["v_lab_dataset_basic"]["is_lab_view"] is True
     assert names["v_lab_dataset_basic"]["updatable"] is True

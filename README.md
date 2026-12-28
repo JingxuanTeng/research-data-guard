@@ -6,7 +6,7 @@
 
 - **前端**: Vue 3 + Element Plus + ECharts + Pinia + Vue Router
 - **后端**: FastAPI + SQLAlchemy ORM + PyMySQL + JWT
-- **数据库**: MySQL 8（**30 张基表** = 22 张业务表（含冷表 `audit_log_archive` 与冲刺新增 3 表：`quality_check_run`/`experiment_version`/`experiment_config`）+ 8 张实验中心支撑表（6 `lab_*` + 2 `backup_*`）；**85 索引**（业务表 69 全 BTREE + 实验支撑 16，含 1 个 HASH）；**14 视图**（13 业务 + 1 实验 `v_lab_dataset_basic`）；3 函数 + 8 存储过程 + 23 触发器 + 1 事件）
+- **数据库**: MySQL 8（**30 张基表** = 22 张业务表（含冷表 `audit_log_archive` 与冲刺新增 3 表：`quality_check_run`/`experiment_version`/`experiment_config`）+ 8 张实验中心支撑表（6 `lab_*` + 2 `backup_*`）；**85 索引**（业务表 69 全 BTREE + 实验支撑 16，含 1 个 HASH）；**15 视图**（14 业务 + 1 实验 `v_lab_dataset_basic`）；3 函数 + 8 存储过程 + 23 触发器 + 1 事件）
 
 ## 核心功能
 
@@ -41,7 +41,8 @@ research-data-guard/
 │   │   ├── 14_sprint_seed.sql     # 演示数据种子（补齐 4 类规则 → 8 类全覆盖 + 演示 draft 版本 V1.2 + 一次质检，幂等）
 │   │   ├── 14_cleanup_exp3.sql    # 实验三并发实验残留清理（按 FK 顺序，DDL 账号执行，可选）
 │   │   ├── 15_lab_center.sql      # 实验中心增量：+8 表（6 lab_* + 2 backup_*）+1 视图 v_lab_dataset_basic +3 账号（rdg_backup / rdg_lab_admin / rdg_lab_demo），幂等可重跑（需 root）
-│   │   └── 16_reviews.sql         # 实验复核任务、事件和索引
+│   │   ├── 16_reviews.sql         # 实验复核任务、事件和索引
+│   │   └── 17_publish_readiness.sql  # 发布检查视图与发布事务
 │   ├── app/
 │   │   ├── core/               # 配置、数据库、安全、依赖、统一错误处理（errors.py）
 │   │   ├── models/             # ORM 模型（19 张表；冷表 audit_log_archive 由归档过程直接 SQL 写入，不建 ORM 模型）
@@ -120,6 +121,7 @@ mysql -u root -p < backend/sql/13_sprint_verify.sql
 mysql -u root -p < backend/sql/14_sprint_seed.sql
 mysql -u root -p < backend/sql/15_lab_center.sql   # 须用 root（含 SET PERSIST / 建账号 / 全局授权）
 mysql -u root -p < backend/sql/16_reviews.sql
+mysql -u root -p < backend/sql/17_publish_readiness.sql
 ```
 
 > `13_sprint_verify.sql` 只读自检（断言 32 项）；`14_sprint_seed.sql` 幂等，可重复执行；`14_cleanup_exp3.sql` 仅用于清理实验三并发实验的残留数据（按外键顺序，需 DDL 账号），常规初始化**不需要**执行；**`15_lab_center.sql` 幂等**（`CREATE TABLE IF NOT EXISTS` / `CREATE OR REPLACE VIEW` / `CREATE USER IF NOT EXISTS` / `INSERT ... WHERE NOT EXISTS`），可重复执行不重复种子；它含 `SET PERSIST log_bin_trust_function_creators = 1`、`CREATE USER` 与 `GRANT ... ON *.*`，**必须用 root（或具备 SYSTEM_VARIABLES_ADMIN / SYSTEM_USER / CREATE USER 的账号）执行**，因此不放入「最小权限账号」的常规脚本集合。
@@ -198,6 +200,14 @@ ECharts 采用**按需引入**（`src/utils/echarts.js` 只注册实际用到的
 - 在「版本对比」中选 V1.0 和 V1.1，搜索 S003 可定位标签和有效性的变化。
 - 新接口 `GET /api/v1/versions/{id}/quality-profile`，版本差异可传 `detailed=true`，血缘接口可在 `version_id` 外加 `issue_id`。
 
+## 发布检查与实验复核衔接
+
+CSV 导入生成草稿后，在版本页打开「修复与发布」。执行质检后可核对质检批次、覆盖样本数、开放异常与豁免数量；通过检查的草稿需要审核员及以上权限才能发布。发布事务对目标版本加行锁，复用 `v_publish_readiness` 重新检查条件。审计日志记录发布时的质检批次和豁免数量。
+
+从旧快照生成修复版本后，应在新版本上检查并发布。已发布的修复版本可以直接跳转「实验复核」，查看引用旧快照的关联实验。既有已发布快照继续可读，页面会如实显示历史质检记录是否存在。发布检查核对当前启用规则与最近批次的样本覆盖量；调过质检规则后应重新运行检查。
+
+独立演示库启动时自动补齐增量脚本。自建库已部署 16 号脚本时，执行一次 `mysql -u root -p < backend/sql/17_publish_readiness.sql`。全新环境按 `backend/sql/bootstrap.txt` 初始化。
+
 ## 实验复核与复现包
 
 本版增加「实验复核」导航（`/reviews`）。已完成 01–15 初始化的自建库执行一次 `mysql -u root -p < backend/sql/16_reviews.sql`。独立演示库用 `scripts/start.ps1 -Demo` 时自动补建复核表。全新演示库和 CI 使用 `backend/sql/bootstrap.txt`。升级前生成的备份缺少复核表及其记录，请按对应版本恢复后再执行增量脚本。
@@ -223,7 +233,7 @@ ECharts 采用**按需引入**（`src/utils/echarts.js` 只注册实际用到的
 
 | 过程 | 作用 | 关键设计 |
 |------|------|---------|
-| `sp_publish_version` | 发布版本 | `SELECT ... FOR UPDATE` 行锁 + 三条校验 + SIGNAL 中断 |
+| `sp_publish_version` | 发布版本 | `SELECT ... FOR UPDATE` 行锁 + 发布检查视图 + SIGNAL 中断 |
 | `sp_compare_experiment` | 实验指标对比 | 自连接取同名指标，`NULLIF` 防除零 |
 | `sp_create_version_from_batch` | 批次建版本 | `JSON_TABLE` 展开行数组 → 窗口函数去重 → 写 `sample_record`，单事务 |
 | `sp_run_quality_check` | 版本质检 | 集合式 `INSERT ... SELECT`，幂等（先清 open 再重算） |

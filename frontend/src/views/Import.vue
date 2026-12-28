@@ -70,14 +70,14 @@
       <h3>创建数据版本</h3>
       <p style="color:var(--rdg-text-muted);margin:8px 0 16px">
         核对预检结果后可创建草稿版本。重复样本编号只保留首次出现的记录，无法解析的标注框将留空。
-        创建后可在版本时间线执行质检、修复与发布。
+        创建后进入发布检查，可执行质检并查看异常。
       </p>
       <el-form :inline="true">
         <el-form-item label="版本号">
-          <el-input v-model="versionNo" placeholder="如 V1.2" style="width:160px" />
+          <el-input v-model="versionNo" :disabled="uploading || creating" placeholder="如 V1.2" style="width:160px" />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" :loading="creating" @click="createVersion">创建版本</el-button>
+          <el-button type="primary" :disabled="uploading || creating" :loading="creating" @click="createVersion">创建版本</el-button>
           <el-button @click="$router.push(`/datasets/${route.params.id}/versions`)">去版本时间线</el-button>
         </el-form-item>
       </el-form>
@@ -178,6 +178,7 @@ const handleUpload = async (options) => {
 }
 
 const createVersion = async () => {
+  if (uploading.value || creating.value || !batchId.value) return
   if (!/^V\d+\.\d+$/.test(versionNo.value)) {
     createError.value = '版本号格式应为 V1.0 这样的形式'
     return
@@ -190,7 +191,7 @@ const createVersion = async () => {
     })
     const data = res.data.data
     ElMessage.success(`版本 ${data.version_no} 创建成功，共 ${data.sample_count} 条样本`)
-    router.push(`/versions/${data.version_id}/issues`)
+    router.push(`/versions/${data.version_id}/publish`)
   } catch (e) {
     createError.value = e.response?.data?.detail || '创建版本失败'
   } finally {

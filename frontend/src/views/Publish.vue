@@ -1,6 +1,6 @@
 <template>
   <div>
-    <div class="page-card">
+    <div class="page-card" v-loading="loading">
       <h2>修复与发布</h2>
       <el-descriptions :column="2" border style="margin-bottom:24px">
         <el-descriptions-item label="版本号">{{ version.version_no }}</el-descriptions-item>
@@ -15,38 +15,55 @@
         </el-descriptions-item>
       </el-descriptions>
 
-      <!-- 发布前检查清单 -->
-      <div v-if="version.status === 'draft'">
-        <h3 style="margin-bottom:12px">发布前检查清单</h3>
-        <el-alert
-          v-if="version.issue_open_count > 0"
-          title="存在未解决的open异常，无法发布"
-          type="error"
-          show-icon
-          :closable="false"
-          style="margin-bottom:12px"
-        />
-        <el-alert
-          v-if="version.issue_open_count === 0"
-          title="当前没有未解决的异常。请确认已执行质检后再发布。"
-          type="success"
-          show-icon
-          :closable="false"
-          style="margin-bottom:12px"
-        />
-        <el-button
-          type="success"
-          size="large"
-          :disabled="version.issue_open_count > 0"
-          :loading="publishing"
-          @click="publish"
-        >
-          发布版本 {{ version.version_no }}
-        </el-button>
-      </div>
+      <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" />
+      <section v-if="gate" class="readiness">
+        <div class="readiness-heading">
+          <div>
+            <h3>发布前检查</h3>
+            <p v-if="gate.status === 'draft'">
+              {{ gate.blocker ? blockerText[gate.blocker] : '检查通过，可以提交发布。' }}
+            </p>
+            <p v-else>当前版本{{ gate.status === 'released' ? '已发布' : '已归档' }}。</p>
+          </div>
+          <el-tag :type="gate.status !== 'draft' ? 'info' : gate.blocker ? 'warning' : 'success'">
+            {{ gate.status !== 'draft' ? '快照只读' : gate.blocker ? '待处理' : '检查通过' }}
+          </el-tag>
+        </div>
+        <dl class="gate-facts">
+          <div><dt>样本与版本记录</dt><dd>{{ gate.sample_total }} / {{ gate.sample_count }}</dd></div>
+          <div><dt>已启用规则</dt><dd>{{ gate.enabled_rules }} 条</dd></div>
+          <div>
+            <dt>最近质检</dt>
+            <dd v-if="gate.run_id">#{{ gate.run_id }} · {{ gate.checked_samples }} 条样本</dd>
+            <dd v-else>暂无质检记录</dd>
+          </div>
+          <div><dt>未解决异常</dt><dd>{{ Math.max(gate.open_issues, gate.issue_open_count) }} 条</dd></div>
+          <div><dt>已豁免</dt><dd>{{ gate.waived_issues }} 条</dd></div>
+          <div><dt>转至新版本修复</dt><dd>{{ gate.repaired_issues }} 条</dd></div>
+        </dl>
+        <p v-if="gate.run_at" class="gate-note">质检时间 {{ formatDate(gate.run_at) }} · 得分 {{ gate.checked_score ?? '暂无' }}</p>
+        <el-alert v-if="gate.status === 'draft' && gate.waived_issues"
+                  type="warning" :closable="false"
+                  title="当前版本存在已豁免的异常。发布审计会记录豁免数量。" />
+        <div class="readiness-actions">
+          <el-button v-if="gate.status === 'draft' && gate.can_check" :loading="checking"
+                     :disabled="busy || !gate.sample_total || !gate.enabled_rules" @click="runCheck">
+            执行质检
+          </el-button>
+          <el-button v-if="gate.status === 'draft' && gate.can_publish" type="primary"
+                     :disabled="busy || !!gate.blocker" :loading="publishing" @click="publish">
+            发布 {{ version.version_no }}
+          </el-button>
+          <el-button @click="router.push(`/versions/${version.version_id}/issues`)">查看异常记录</el-button>
+          <el-button v-if="gate.status === 'released'" type="primary" plain
+                     @click="router.push({ path: '/reviews', query: { target: version.version_id } })">
+            查看关联实验复核
+          </el-button>
+        </div>
+      </section>
 
       <!-- 修复区域 -->
-      <div v-if="openIssues.length > 0" style="margin-top:24px">
+      <div v-if="version.status === 'draft' && openIssues.length > 0" style="margin-top:24px">
         <h3 style="margin-bottom:12px">修复异常</h3>
         <el-table :data="openIssues" stripe>
           <el-table-column prop="issue_id" label="ID" width="70" />
@@ -55,7 +72,8 @@
           <el-table-column prop="detail" label="详情" />
           <el-table-column label="操作" width="100">
             <template #default="{ row }">
-              <el-button size="small" @click="openRepairDialog(row)">修复</el-button>
+              <el-button size="small" :disabled="busy || !gate?.can_check || !row.sample_no"
+                         @click="openRepairDialog(row)">修复</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -117,7 +135,7 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import api from '../api'
+import api, { errorMessage } from '../api'
 import { ElMessage } from '../plugins/services'
 import BboxPreview from '../components/BboxPreview.vue'
 
@@ -127,8 +145,23 @@ const version = ref({})
 const openIssues = ref([])
 const sampleMap = ref({})
 const publishing = ref(false)
+const checking = ref(false)
+const loading = ref(false)
+const loadError = ref('')
+const gate = ref(null)
+const blockerText = {
+  empty_version: '当前版本没有样本。',
+  sample_count_mismatch: '实际样本数与版本记录不一致，请核查导入或恢复结果。',
+  no_enabled_rules: '请先在质量治理中启用质检规则。',
+  no_quality_run: '该草稿还没有质检记录。',
+  sample_coverage_mismatch: '最新质检记录的样本数与当前版本不符，请重新质检。',
+  open_issues: '仍有未解决异常，请修复或审核豁免。',
+  source_of_repair: '当前版本仍保留修复前的样本，请审核对应的新版本。',
+}
+
 const repairDialog = ref(false)
 const repairing = ref(false)
+const busy = computed(() => loading.value || checking.value || publishing.value || repairing.value)
 const repairForm = ref({
   issue_id: 0, new_version_no: '', sample_no: '',
   field_name: 'label', new_value: '', repair_detail: '',
@@ -146,39 +179,62 @@ const previewAfterSample = computed(() => {
 
 const formatDate = (d) => d ? new Date(d).toLocaleString('zh-CN') : '-'
 
+let request = 0
 const fetchData = async () => {
   const vid = route.params.id
+  const generation = ++request
+  loading.value = true
+  loadError.value = ''
   try {
-    const [vRes, iRes, sRes] = await Promise.all([
+    const [vRes, gateRes, iRes, sRes] = await Promise.all([
       api.get(`/versions/${vid}`),
+      api.get(`/versions/${vid}/publish-readiness`),
       api.get(`/issues/version/${vid}?status_filter=open`),
       api.get(`/versions/${vid}/samples?page=1&size=200`).catch(() => ({ data: { data: { items: [] } } })),
     ])
-    version.value = vRes.data.data || {}
+    if (generation !== request) return
+    version.value = vRes.data.data
+    gate.value = gateRes.data.data
     openIssues.value = iRes.data.data || []
-    const items = sRes.data?.data?.items || []
-    const map = {}
-    items.forEach((s) => { map[s.sample_no] = s })
-    sampleMap.value = map
-  } catch (e) {
-    ElMessage.error('加载版本信息失败')
+    sampleMap.value = Object.fromEntries(
+      (sRes.data?.data?.items || []).map(sample => [sample.sample_no, sample])
+    )
+  } catch (error) {
+    if (generation !== request) return
+    gate.value = null
+    loadError.value = errorMessage(error, '加载发布检查失败')
+  } finally {
+    if (generation === request) loading.value = false
+  }
+}
+
+const runCheck = async () => {
+  if (busy.value || !gate.value?.can_check) return
+  const vid = version.value.version_id
+  checking.value = true
+  try {
+    const { data } = await api.post(`/imports/${version.value.dataset_id}/quality-check/${vid}`)
+    ElMessage.success(`质检完成，发现 ${data.data.issues.length} 条未解决异常`)
+  } catch (error) {
+    ElMessage.error(errorMessage(error, '质检失败'))
+  } finally {
+    checking.value = false
+    if (Number(route.params.id) === vid) await fetchData()
   }
 }
 
 const publish = async () => {
+  if (busy.value || !gate.value?.can_publish || gate.value.blocker) return
+  const vid = version.value.version_id
   publishing.value = true
   try {
-    const res = await api.post(`/versions/${route.params.id}/publish`)
-    if (res.data.code === 0) {
-      ElMessage.success(res.data.data.message)
-      fetchData()
-    } else {
-      ElMessage.error(res.data.message)
-    }
-  } catch (e) {
-    ElMessage.error(e.response?.data?.detail || '发布失败')
+    const { data } = await api.post(`/versions/${vid}/publish`)
+    ElMessage.success(data.data.message)
+  } catch (error) {
+    ElMessage.error(errorMessage(error, '发布失败'))
   } finally {
     publishing.value = false
+    if (Number(route.params.id) === vid) await fetchData()
   }
 }
 
@@ -215,12 +271,34 @@ const doRepair = async () => {
 
 watch(() => route.params.id, () => {
   version.value = {}
+  gate.value = null
+  sampleMap.value = {}
   openIssues.value = []
   fetchData()
 }, { immediate:true })
 </script>
 
 <style scoped>
+.readiness {
+  border: 1px solid var(--rdg-border);
+  border-radius: 12px;
+  padding: 18px 20px;
+}
+.readiness-heading { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+.readiness-heading p, .gate-note { color: var(--rdg-text-muted); margin-top: 5px; }
+.gate-facts {
+  margin: 16px 0 10px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px;
+}
+.gate-facts div { padding: 10px 12px; background: var(--rdg-surface-muted); border-radius: 8px; }
+.gate-facts dt { color: var(--rdg-text-muted); font-size: 12px; }
+.gate-facts dd { margin: 3px 0 0; font-weight: 600; }
+.readiness :deep(.el-alert) { margin-top: 10px; }
+.readiness-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.readiness-actions .el-button { margin: 0; }
+
 .repair-preview-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

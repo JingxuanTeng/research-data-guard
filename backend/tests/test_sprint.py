@@ -177,6 +177,31 @@ def test_experiment_detail(admin_token):
     assert "versions" in data and "config" in data
 
 
+# ---------------- 发布检查 ----------------
+
+def test_publish_readiness_matches_database_and_permissions(admin_token, alice_token, bob_token):
+    with SessionLocal() as db:
+        draft_id = db.execute(text("SELECT version_id FROM dataset_version WHERE dataset_id=1 AND version_no='V1.2'")).scalar_one()
+    endpoint = f"/api/v1/versions/{draft_id}/publish-readiness"
+    response = client.get(endpoint, headers=auth(admin_token))
+    assert response.status_code == 200, response.text
+    gate = response.json()["data"]
+    assert gate["blocker"] == "open_issues"
+    assert gate["checked_samples"] == gate["sample_total"] == 5
+    assert gate["run_id"] and gate["open_issues"] == 1
+    editor = client.get(endpoint, headers=auth(alice_token)).json()["data"]
+    assert editor["can_check"] and editor["can_publish"]
+    reviewer = client.get(endpoint, headers=auth(bob_token)).json()["data"]
+    assert reviewer["can_publish"] and not reviewer["can_check"]
+
+    response = client.post(f"/api/v1/versions/{draft_id}/publish", headers=auth(bob_token))
+    assert response.status_code == 409
+    assert "存在未解决异常" in response.json()["message"]
+    old = client.get("/api/v1/versions/1/publish-readiness", headers=auth(admin_token)).json()["data"]
+    assert old["status"] == "released" and old["blocker"] == "not_draft"
+    assert old["run_id"] is None
+
+
 # ---------------- 样本级血缘 ----------------
 
 def test_sample_lineage(admin_token):
