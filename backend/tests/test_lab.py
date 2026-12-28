@@ -1,4 +1,4 @@
-"""研数盾 · 数据库实验中心（/api/v1/lab/*）接口测试（ARCH §4.5 的 20 个用例）。
+"""研数盾 · 数据库实验中心（/api/v1/lab/*）接口测试（ARCH §4.5 的接口用例）。
 
 运行：cd backend && ./.venv312/Scripts/python.exe -m pytest tests -q
 
@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.lab_cities import ROW_COUNT, initialize
 from app.core.lab_db import backup_dir_path
 from app.main import app
 
@@ -124,6 +125,7 @@ def test_lab_member_forbidden_write(admin_token, alice_token):
     write_calls = [
         ("POST", f"{API}/lab/views/ensure", None),
         ("POST", f"{API}/lab/views/demo/update", {"id": 1, "description": "x"}),
+        ("POST", f"{API}/lab/views/demo/preview", {"id": 1, "description": "x"}),
         ("POST", f"{API}/lab/views/demo/reset", {"id": 1}),
         ("POST", f"{API}/lab/indexes/hash/reseed", None),
         ("POST", f"{API}/lab/integrity/run", {"case_id": "pk_dup"}),
@@ -217,6 +219,21 @@ def test_views_list_and_rows(admin_token):
     assert client.get(f"{API}/lab/views/sys_user/definition", headers=h).status_code == 404
 
 
+def test_lab_preview_rollback(admin_token):
+    h = _auth(admin_token)
+    url = f"{API}/lab/views/demo"
+    before = client.post(f"{url}/query", headers=h).json()["data"]["rows"]
+    row = next(r for r in before if r["id"] == 2)
+    desc = "预演" if row["description"] != "预演" else "预演 2"
+    res = client.post(f"{url}/preview", headers=h, json={"id": 2, "description": desc})
+    assert res.status_code == 200, res.text
+    data = res.json()["data"]
+    assert data["changed"] and data["synced"] and data["rolled_back"] and data["restored"]
+    assert data["old_description"] == row["description"]
+    assert data["base_row"]["description"] == data["view_row"]["description"] == desc
+    assert client.post(f"{url}/query", headers=h).json()["data"]["rows"] == before
+
+
 def test_view_update_and_reset(admin_token):
     h = _auth(admin_token)
     seed_desc = "种子描述：单表纯投影视图，可直接 UPDATE"
@@ -268,6 +285,7 @@ def test_indexes_stats(admin_token):
 
 
 def test_hash_index_demo(admin_token):
+    initialize()  # 模块级 TestClient 未进入 lifespan
     h = _auth(admin_token)
     r = client.get(f"{API}/lab/indexes/hash", headers=h)
     assert r.status_code == 200, r.text
@@ -275,11 +293,18 @@ def test_hash_index_demo(admin_token):
     assert d["table"] == "lab_hash_demo"
     assert d["engine"] == "MEMORY"
     assert d["hash_index_count"] == 1
+    scan, indexed = d["benchmark"]
+    assert not scan["plan"]["key"] and indexed["plan"]["key"] == "idx_lab_hash_key"
+    assert scan["matches"] == indexed["matches"] == 1
+    assert d["ready"] and d["rounds"] == 20
+    assert d["city"]["bucket_key"] == 1816670 and d["city"]["payload"] == "CN"
+    assert client.get(f"{API}/lab/indexes/hash?city_id=7", headers=h).status_code == 400
+    assert min(scan["median_ms"], indexed["median_ms"]) >= 0
     hashes = [i for i in d["indexes"] if i["index_type"] == "HASH"]
     assert len(hashes) == 1
     assert hashes[0]["index_name"] == "idx_lab_hash_key"
     assert hashes[0]["columns"] == ["bucket_key"]
-    assert d["rows"] == 5
+    assert d["rows"] == ROW_COUNT
     assert d["btree_contrast"]["index_name"] == "idx_issue_dashboard"
     assert d["btree_contrast"]["index_type"] == "BTREE"
     assert d["explain"]["rows"] and d["explain_forced"]["rows"]
@@ -287,11 +312,12 @@ def test_hash_index_demo(admin_token):
     r = client.post(f"{API}/lab/indexes/hash/reseed", headers=h)
     assert r.status_code == 200, r.text
     d = r.json()["data"]
-    assert d["rows_after"] == 5
+    assert d["rows_after"] == ROW_COUNT
     assert "rows_before" in d
-    # 重建后仍 5 行、hash 证据不变
-    again = client.get(f"{API}/lab/indexes/hash", headers=h).json()["data"]
-    assert again["rows"] == 5 and again["hash_index_count"] == 1
+    # 重建后仍是完整快照，支持切换城市
+    again = client.get(f"{API}/lab/indexes/hash?city_id=2988507", headers=h).json()["data"]
+    assert again["city"]["name"] == "巴黎"
+    assert again["rows"] == ROW_COUNT and again["hash_index_count"] == 1
 
 
 # ------------------------------------------------------------
@@ -721,7 +747,7 @@ def test_reset_demo_idempotent(admin_token):
     h = _auth(admin_token)
     expect = {
         "lab_view_dataset": 3,
-        "lab_hash_demo": 5,
+        "lab_hash_demo": ROW_COUNT,
         "lab_ref_parent": 3,
         "lab_ref_child": 2,
         "lab_acl_demo": 2,

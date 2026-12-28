@@ -2,6 +2,11 @@
   <div class="panel">
     <el-alert v-if="errorMsg" type="error" :title="errorMsg" show-icon :closable="false" class="mb" />
 
+    <div class="lab-options">
+      <el-button plain type="primary" :loading="checking" @click="verify">检查只读权限与口令统计</el-button>
+      <span class="muted">只读取统计信息，不会修改账号</span>
+    </div>
+    <div v-if="verdict" role="status" class="lab-feedback" :class="{failed:!verdict.ok}">{{ verdict.text }}</div>
     <el-row :gutter="14">
       <!-- 左：AI 创新点 -->
       <el-col :xs="24" :lg="12">
@@ -23,6 +28,9 @@
               </el-tag>
               <el-tag v-if="data.ai.fallback_enabled" type="info" effect="plain">fallback 已启用</el-tag>
             </div>
+            <p class="lab-note">选择示例带入 AI 助手，确认问题后再发送。</p>
+            <button class="smart-question" v-for="ex in data.ai.examples" :key="ex" @click="router.push({path:'/ai',query:{example:ex}})">{{ ex }} <Glyph name="arrow" :size="14"/></button>
+            <details class="lab-more"><summary>模型配置、只读范围与接口</summary>
             <p class="in-note">{{ data.ai.note }}</p>
             <el-descriptions :column="1" border size="small" class="mb">
               <el-descriptions-item label="只读账号">{{ data.ai.readonly_account }}（{{ data.ai.readonly_object_count }} 项表 / 视图白名单）</el-descriptions-item>
@@ -32,10 +40,7 @@
                 <span class="mono">{{ data.ai.endpoints.text_to_sql }}</span> · <span class="mono">{{ data.ai.endpoints.report }}</span>
               </el-descriptions-item>
             </el-descriptions>
-            <div class="sub-title">示例提问（自然语言 → 受控只读 SQL）</div>
-            <ul class="in-examples">
-              <li v-for="(ex, i) in data.ai.examples" :key="i">{{ ex }}</li>
-            </ul>
+            </details>
           </template>
           <el-empty v-else description="创新点数据加载中…" :image-size="56" />
         </el-card>
@@ -52,6 +57,8 @@
               <el-tag v-else type="danger" effect="plain">存在非 bcrypt 口令</el-tag>
               <el-tag effect="plain">长度 {{ data.password.min_len }}~{{ data.password.max_len }}</el-tag>
             </div>
+            <p class="lab-note">每个账号使用独立随机盐。这里仅显示统计和格式示例，不展示真实口令或哈希。</p>
+            <details class="lab-more"><summary>查看格式与口令管理接口</summary>
             <el-descriptions :column="2" border size="small" class="mb">
               <el-descriptions-item label="算法">{{ data.password.algorithm }}</el-descriptions-item>
               <el-descriptions-item label="前缀">{{ data.password.prefix }}</el-descriptions-item>
@@ -68,13 +75,14 @@
               <li><span class="mono">{{ data.change_password.path }}</span> — 仅改本人（需原口令校验）</li>
               <li><span class="mono">{{ data.reset_password.path }}</span> — 仅 admin 可重置他人</li>
             </ul>
-            <p class="in-note">{{ data.jwt_note }}</p>
+            <p class="in-note">{{ data.jwt_note }}</p></details>
           </template>
           <el-empty v-else description="创新点数据加载中…" :image-size="56" />
         </el-card>
       </el-col>
     </el-row>
 
+    <details class="lab-more"><summary>账号管理 · 修改与重置口令</summary>
     <el-row :gutter="14">
       <!-- 修改我的密码 -->
       <el-col :xs="24" :lg="12">
@@ -125,6 +133,7 @@
         </el-card>
       </el-col>
     </el-row>
+    </details>
   </div>
 </template>
 
@@ -135,6 +144,7 @@ import api, { errorMessage } from '../../api'
 import { ElMessage, ElMessageBox } from '../../plugins/services'
 import { useUserStore } from '../../stores/user'
 import Glyph from '../../components/Glyph.vue'
+import { useLab } from './labBook'
 
 const router = useRouter()
 const account = useUserStore()
@@ -225,10 +235,34 @@ async function resetOtherPassword() {
   }
 }
 
+const { log,play } = useLab('h')
+const checking = ref(false)
+const verdict = ref(null)
+async function verify() {
+  checking.value=true
+  errorMsg.value=''
+  verdict.value=null
+  try {
+    const [stats,acl]=await Promise.all([api.get('/lab/innovations'),api.get('/lab/acl/ai-readonly-check')])
+    data.value=stats.data.data
+    const pw=data.value.password
+    const check=acl.data.data
+    const ok=check.denied && pw.all_bcrypt && pw.user_total>0
+    const text=`${check.denied?'AI 只读账号访问用户表被拒绝（1142）':'未确认 AI 访问限制'}，${pw.bcrypt_count} / ${pw.user_total} 个账号使用 bcrypt。`
+    verdict.value={ok,text}
+    log('账号保护检查',text,ok,check)
+    return ok
+  } catch(e) {errorMsg.value=errorMessage(e,'检查失败')}
+  finally {checking.value=false}
+}
+defineExpose({runDemo:()=>play([['检查访问范围和口令统计',verify]]),pending:computed(()=>checking.value || changing.value || resetting.value)})
 onMounted(loadAll)
 </script>
 
 <style scoped>
+.smart-question{display:flex;align-items:center;justify-content:space-between;width:100%;padding:10px 12px;gap:10px;color:var(--green);border:1px solid var(--line);border-radius:8px;text-align:left;margin-top:8px;font-size:13px}
+.smart-question:hover{background:#ecf8f2}
+
 .mb { margin-bottom: 12px; }
 .mono { font-family: ui-monospace, SFMono-Regular, Consolas, 'Courier New', monospace; }
 .in-card { margin-bottom: 14px; }

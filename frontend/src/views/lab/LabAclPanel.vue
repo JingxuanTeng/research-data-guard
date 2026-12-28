@@ -2,8 +2,100 @@
   <div class="panel">
     <el-alert v-if="errorMsg" type="error" :title="errorMsg" show-icon :closable="false" class="mb" />
 
-    <el-row :gutter="14">
-      <el-col :xs="24" :lg="12">
+    <div class="permission-flow" aria-label="当前权限状态">
+      <b>演示账号</b><Glyph name="arrow"/><span>{{ currentPermission }}</span><Glyph name="arrow"/><b>实验表</b>
+    </div>
+    <p v-if="aiCheck" class="lab-feedback" :class="{failed:!aiCheck.denied}">{{ aiCheck.denied ? '验证通过，AI 只读账号无法读取用户表。' : '未验证预期的访问拒绝，请检查授权。' }}</p>
+        <el-card shadow="never" class="ac-card">
+          <template #header>
+            <span class="card-title">自主存取控制三步演示 · <span class="mono">research_data_guard.lab_acl_demo</span>（被授权方 rdg_lab_demo）</span>
+          </template>
+
+          <div class="ac-steps">
+            <div class="ac-step">
+              <div class="ac-step-head">
+                <span class="ac-step-no">①</span>
+                <strong>未授权读 → 1142</strong>
+                <el-tag v-if="probe && probe.authorized === false" type="success" size="small" effect="dark">errno {{ probe.errno }}</el-tag>
+                <el-tag v-else-if="probe && probe.authorized" type="warning" size="small">当前已授权</el-tag>
+                <el-tag v-else type="info" size="small" effect="plain">未探测</el-tag>
+              </div>
+              <p class="ac-step-desc">用 rdg_lab_demo 连接（初始仅 USAGE）执行 SELECT * FROM lab_acl_demo。</p>
+              <el-tooltip :content="isAdmin ? 'POST /lab/acl/test：纯探测，不改授权' : '需管理员'" :disabled="isAdmin">
+                <span>
+                  <el-button size="small" :disabled="!isAdmin || !!busy" :loading="busy === 'test'" @click="runTest()">执行探测</el-button>
+                </span>
+              </el-tooltip>
+            </div>
+
+            <div class="ac-step">
+              <div class="ac-step-head">
+                <span class="ac-step-no">②</span>
+                <strong>GRANT SELECT → 读到 2 行</strong>
+                <el-tag v-if="demoGranted" type="success" size="small" effect="dark">已授权</el-tag>
+                <el-tag v-else type="info" size="small" effect="plain">未授权</el-tag>
+              </div>
+              <p class="ac-step-desc"><span class="mono">GRANT SELECT ON research_data_guard.lab_acl_demo TO 'rdg_lab_demo'@'localhost'</span>，随后立刻用 demo 连接重读。</p>
+              <el-tooltip :content="isAdmin ? 'POST /lab/acl/grant（幂等）' : '需管理员'" :disabled="isAdmin">
+                <span>
+                  <el-button size="small" type="primary" :disabled="!isAdmin || !!busy" :loading="busy === 'grant'" @click="doGrant">授予 SELECT</el-button>
+                </span>
+              </el-tooltip>
+            </div>
+
+            <div class="ac-step">
+              <div class="ac-step-head">
+                <span class="ac-step-no">③</span>
+                <strong>REVOKE → 回到 1142</strong>
+                <el-tag v-if="probe && probe.authorized === false && probe.errno === 1142" type="success" size="small" effect="dark">已是 1142</el-tag>
+                <el-tag v-else-if="demoGranted" type="warning" size="small">待回收</el-tag>
+                <el-tag v-else type="info" size="small" effect="plain">—</el-tag>
+              </div>
+              <p class="ac-step-desc">二次确认后回收表级 SELECT；回收后 SHOW GRANTS 仅剩 <span class="mono">GRANT USAGE ON *.*</span>。</p>
+              <el-tooltip :content="isAdmin ? 'POST /lab/acl/revoke（需确认；已回收 → 409）' : '需管理员'" :disabled="isAdmin">
+                <span>
+                  <el-button size="small" type="danger" plain :disabled="!isAdmin || !!busy" :loading="busy === 'revoke'" @click="doRevoke">回收 SELECT</el-button>
+                </span>
+              </el-tooltip>
+            </div>
+          </div>
+
+          <template v-if="probe">
+            <div class="ac-probe-box" :class="probe.authorized || probe.errno===1142 ? 'is-ok' : 'is-bad'">
+              <div class="ac-probe-line">
+                <el-tag :type="probe.authorized || probe.errno===1142 ? 'success' : 'danger'" effect="dark">
+                  {{ probe.authorized ? `读取成功 · ${probe.row_count} 行` : `读取被拒 · errno ${probe.errno}` }}
+                </el-tag>
+                <span class="muted">sqlstate {{ probe.sqlstate || '—' }} · {{ probe.duration_ms }} ms</span>
+              </div>
+              <div v-if="probe.message" class="err-msg mono">{{ probe.message }}</div>
+            </div>
+            <el-table v-if="probe.authorized && probe.rows && probe.rows.length" :data="probe.rows" size="small" border class="ac-mt">
+              <el-table-column prop="id" label="id" width="60" />
+              <el-table-column prop="item" label="item" min-width="150" />
+              <el-table-column prop="note" label="note" min-width="220" />
+            </el-table>
+          </template>
+          <el-empty v-else description="点「执行探测」查看 rdg_lab_demo 当前能否读取 lab_acl_demo" :image-size="56" />
+        </el-card>
+        <el-card shadow="never" class="ac-card">
+          <template #header><span class="card-title">AI 只读反证（rdg_ai_ro 读 sys_user → 预期 1142）</span></template>
+          <el-button size="small" :loading="busy === 'ai'" :disabled="!!busy" @click="runAi">执行 1142 反证</el-button>
+          <template v-if="aiCheck">
+            <div class="kv-line ac-ai-line">
+              <el-tag :type="aiCheck.denied ? 'success' : 'danger'" effect="dark">
+                {{ aiCheck.denied ? '1142 已拦截 ✓' : `errno ${aiCheck.errno}` }}
+              </el-tag>
+              <el-tag effect="plain">{{ aiCheck.account }}</el-tag>
+              <el-tag effect="plain">{{ aiCheck.duration_ms }} ms</el-tag>
+            </div>
+            <div class="mono sql-box">{{ aiCheck.sql }}</div>
+            <div class="err-msg mono">{{ aiCheck.message }}</div>
+            <p class="ac-note ac-mt">{{ aiCheck.scope }}</p>
+          </template>
+        </el-card>
+    <details class="lab-more">
+      <summary>账号清单与授权明细</summary>
         <el-card shadow="never" class="ac-card">
           <template #header>
             <div class="ac-card-head">
@@ -54,100 +146,7 @@
           </el-collapse>
         </el-card>
 
-        <el-card shadow="never" class="ac-card">
-          <template #header><span class="card-title">AI 只读反证（rdg_ai_ro 读 sys_user → 预期 1142）</span></template>
-          <el-button size="small" :loading="busy === 'ai'" :disabled="!!busy" @click="runAi">执行 1142 反证</el-button>
-          <template v-if="aiCheck">
-            <div class="kv-line ac-ai-line">
-              <el-tag :type="aiCheck.denied ? 'success' : 'danger'" effect="dark">
-                {{ aiCheck.denied ? '1142 已拦截 ✓' : `errno ${aiCheck.errno}` }}
-              </el-tag>
-              <el-tag effect="plain">{{ aiCheck.account }}</el-tag>
-              <el-tag effect="plain">{{ aiCheck.duration_ms }} ms</el-tag>
-            </div>
-            <div class="mono sql-box">{{ aiCheck.sql }}</div>
-            <div class="err-msg mono">{{ aiCheck.message }}</div>
-            <p class="ac-note ac-mt">{{ aiCheck.scope }}</p>
-          </template>
-        </el-card>
-      </el-col>
-
-      <el-col :xs="24" :lg="12">
-        <el-card shadow="never" class="ac-card">
-          <template #header>
-            <span class="card-title">自主存取控制三步演示 · <span class="mono">research_data_guard.lab_acl_demo</span>（被授权方 rdg_lab_demo）</span>
-          </template>
-
-          <div class="ac-steps">
-            <div class="ac-step">
-              <div class="ac-step-head">
-                <span class="ac-step-no">①</span>
-                <strong>未授权读 → 1142</strong>
-                <el-tag v-if="probe && probe.authorized === false" type="success" size="small" effect="dark">errno {{ probe.errno }}</el-tag>
-                <el-tag v-else-if="probe && probe.authorized" type="warning" size="small">当前已授权</el-tag>
-                <el-tag v-else type="info" size="small" effect="plain">未探测</el-tag>
-              </div>
-              <p class="ac-step-desc">用 rdg_lab_demo 连接（初始仅 USAGE）执行 SELECT * FROM lab_acl_demo。</p>
-              <el-tooltip :content="isAdmin ? 'POST /lab/acl/test：纯探测，不改授权' : '需管理员'" :disabled="isAdmin">
-                <span>
-                  <el-button size="small" :disabled="!isAdmin || !!busy" :loading="busy === 'test'" @click="runTest">执行探测</el-button>
-                </span>
-              </el-tooltip>
-            </div>
-
-            <div class="ac-step">
-              <div class="ac-step-head">
-                <span class="ac-step-no">②</span>
-                <strong>GRANT SELECT → 读到 2 行</strong>
-                <el-tag v-if="demoGranted" type="success" size="small" effect="dark">已授权</el-tag>
-                <el-tag v-else type="info" size="small" effect="plain">未授权</el-tag>
-              </div>
-              <p class="ac-step-desc"><span class="mono">GRANT SELECT ON research_data_guard.lab_acl_demo TO 'rdg_lab_demo'@'localhost'</span>，随后立刻用 demo 连接重读。</p>
-              <el-tooltip :content="isAdmin ? 'POST /lab/acl/grant（幂等）' : '需管理员'" :disabled="isAdmin">
-                <span>
-                  <el-button size="small" type="primary" :disabled="!isAdmin || !!busy" :loading="busy === 'grant'" @click="doGrant">授予 SELECT</el-button>
-                </span>
-              </el-tooltip>
-            </div>
-
-            <div class="ac-step">
-              <div class="ac-step-head">
-                <span class="ac-step-no">③</span>
-                <strong>REVOKE → 回到 1142</strong>
-                <el-tag v-if="probe && probe.authorized === false && probe.errno === 1142" type="success" size="small" effect="dark">已是 1142</el-tag>
-                <el-tag v-else-if="demoGranted" type="warning" size="small">待回收</el-tag>
-                <el-tag v-else type="info" size="small" effect="plain">—</el-tag>
-              </div>
-              <p class="ac-step-desc">二次确认后回收表级 SELECT；回收后 SHOW GRANTS 仅剩 <span class="mono">GRANT USAGE ON *.*</span>。</p>
-              <el-tooltip :content="isAdmin ? 'POST /lab/acl/revoke（需确认；已回收 → 409）' : '需管理员'" :disabled="isAdmin">
-                <span>
-                  <el-button size="small" type="danger" plain :disabled="!isAdmin || !!busy" :loading="busy === 'revoke'" @click="doRevoke">回收 SELECT</el-button>
-                </span>
-              </el-tooltip>
-            </div>
-          </div>
-
-          <template v-if="probe">
-            <div class="ac-probe-box" :class="probe.authorized ? 'is-ok' : 'is-bad'">
-              <div class="ac-probe-line">
-                <el-tag :type="probe.authorized ? 'success' : 'danger'" effect="dark">
-                  {{ probe.authorized ? `读取成功 · ${probe.row_count} 行` : `读取被拒 · errno ${probe.errno}` }}
-                </el-tag>
-                <span class="muted">sqlstate {{ probe.sqlstate || '—' }} · {{ probe.duration_ms }} ms</span>
-              </div>
-              <div v-if="probe.message" class="err-msg mono">{{ probe.message }}</div>
-            </div>
-            <el-table v-if="probe.authorized && probe.rows && probe.rows.length" :data="probe.rows" size="small" border class="ac-mt">
-              <el-table-column prop="id" label="id" width="60" />
-              <el-table-column prop="item" label="item" min-width="150" />
-              <el-table-column prop="note" label="note" min-width="220" />
-            </el-table>
-          </template>
-          <el-empty v-else description="点「执行探测」查看 rdg_lab_demo 当前能否读取 lab_acl_demo" :image-size="56" />
-        </el-card>
-      </el-col>
-    </el-row>
-
+    </details>
     <el-card shadow="never" class="ac-card ac-why">
       <template #header><span class="card-title">为何不用 rdg_ro 做 1142 演示？</span></template>
       <ul class="ac-why-list">
@@ -165,6 +164,7 @@ import api, { errorMessage } from '../../api'
 import { ElMessage, ElMessageBox } from '../../plugins/services'
 import { useUserStore } from '../../stores/user'
 import Glyph from '../../components/Glyph.vue'
+import { useLab } from './labBook'
 
 const account = useUserStore()
 const isAdmin = computed(() => account.userInfo?.role === 'admin' && account.userInfo?.user_id != null)
@@ -206,13 +206,16 @@ async function loadAll () {
 }
 
 /** POST /lab/acl/test（admin）：纯探测 rdg_lab_demo 是否能读 lab_acl_demo */
-async function runTest () {
+async function runTest (record = true) {
   if (!isAdmin.value || busy.value) return
   busy.value = 'test'
   errorMsg.value = ''
   try {
     const { data } = await api.post('/lab/acl/test')
     probe.value = data.data
+    const ok = data.data.authorized ? data.data.row_count === 2 : data.data.errno === 1142
+    if (record) log('读取探测',currentPermission.value,ok,{...data.data,sql:'SELECT * FROM research_data_guard.lab_acl_demo ORDER BY id'})
+    return ok
   } catch (e) {
     errorMsg.value = errorMessage(e, 'ACL 探测失败')
   } finally {
@@ -229,6 +232,7 @@ async function doGrant () {
     const { data } = await api.post('/lab/acl/grant')
     const d = data.data
     probe.value = d.probe
+    log('授予 SELECT',currentPermission.value, !!d.probe?.authorized && d.probe.row_count===2, {...d,sql:d.statement})
     ElMessage.success(d.probe && d.probe.authorized ? `已授予 SELECT，rdg_lab_demo 读到 ${d.probe.row_count} 行` : '已执行 GRANT')
     await loadGrantsAndAccounts()
   } catch (e) {
@@ -256,7 +260,9 @@ async function doRevoke () {
     const { data } = await api.post('/lab/acl/revoke')
     const d = data.data
     probe.value = d.probe
-    ElMessage.success('已回收 SELECT，rdg_lab_demo 回到未授权基线（1142）')
+    log('回收 SELECT',currentPermission.value, d.probe?.errno===1142, {...d,sql:d.statement})
+    if (d.probe?.errno===1142) ElMessage.success('已回收，演示账号无法再读取实验表')
+    else ElMessage.warning('回收后未返回预期拒绝，请重新探测')
     await loadGrantsAndAccounts()
   } catch (e) {
     errorMsg.value = errorMessage(e, '回收授权失败')
@@ -274,6 +280,8 @@ async function runAi () {
   try {
     const { data } = await api.get('/lab/acl/ai-readonly-check')
     aiCheck.value = data.data
+    log('AI 只读权限',`用户表访问错误码 ${data.data.errno}，预期 1142`,data.data.denied,data.data)
+    return data.data.denied
   } catch (e) {
     errorMsg.value = errorMessage(e, 'AI 只读反证执行失败')
   } finally {
@@ -281,15 +289,29 @@ async function runAi () {
   }
 }
 
+const { log, play } = useLab('f')
+const currentPermission = computed(() => !probe.value ? '尚未探测' : probe.value.authorized ? `允许读取 · ${probe.value.row_count} 行` :
+  probe.value.errno===1142 ? '拒绝读取 · 1142' : `探测异常 · ${probe.value.errno}`)
+defineExpose({runDemo:()=>play([['探测演示权限',()=>runTest()],['核对 AI 只读范围',runAi]]),
+  pending:computed(()=>loading.value || !!busy.value)})
 onMounted(async () => {
   await loadAll()
   if (isAdmin.value) {
-    await runTest()
+    await runTest(false)
   }
 })
 </script>
 
 <style scoped>
+.permission-flow{display:flex;align-items:center;justify-content:center;gap:clamp(5px,2cqw,20px);padding:18px 6px;margin-bottom:15px;border-radius:10px;background:#f1f8f5;color:#296453;font-size:clamp(12px,2cqw,14px)}
+.permission-flow span{padding:6px 10px;border:1px solid #a2d1c3;border-radius:7px;background:white}
+.is-ok .err-msg{color:#45695d}
+@container(min-width:820px){
+  .panel .ac-steps{display:grid;grid-template-columns:repeat(3,1fr)}
+  .ac-step{display:flex;flex-direction:column}
+  .ac-step-desc{flex:1}
+}
+
 .mb { margin-bottom: 12px; }
 .mt, .ac-mt { margin-top: 10px; }
 .mono { font-family: ui-monospace, SFMono-Regular, Consolas, 'Courier New', monospace; }

@@ -181,6 +181,7 @@
 
 <script setup>
 import { ref, computed, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { useRoute } from 'vue-router'
 import api from '../api'
 import { ElMessage } from '../plugins/services'
 import echarts from '../utils/echarts'
@@ -188,7 +189,8 @@ import echarts from '../utils/echarts'
 const activeTab = ref('t2s')
 const projects = ref([])
 const selectedProjectId = ref(null)
-const question = ref('统计 V1.0 和 V1.1 各个标签的样本数量')
+const example = useRoute().query.example
+const question = ref(typeof example === 'string' && example ? example.slice(0, 200) : '统计 V1.0 和 V1.1 各个标签的样本数量')
 const useFallbackOnly = ref(false)
 const t2sLoading = ref(false)
 const t2sError = ref('')

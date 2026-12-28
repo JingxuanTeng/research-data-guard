@@ -354,7 +354,8 @@ CI（`.github/workflows/ci.yml`）：MySQL 8 服务容器 → 按序初始化库
 
 - **+8 张基表**（至此 **28 张基表** = 20 业务 + 8 实验支撑）：
   - `lab_view_dataset`（3 行种子 `L-001~L-003`，可见视图基表）、**`v_lab_dataset_basic`**（+1 视图，单表纯投影 → 可更新；至此 **14 视图**）
-  - `lab_hash_demo`（**MEMORY** 引擎，5 行种子；`KEY idx_lab_hash_key (bucket_key) USING HASH`——库内唯一 **HASH** 索引；重启后行清空、索引结构仍在，页面有「重建演示数据」）
+  - `lab_hash_demo`（**MEMORY** 引擎）使用 [GeoNames cities1000 快照](backend/app/data/README.md) 的 172,619 条地名记录。按地名编号查询，分别跳过和使用 `idx_lab_hash_key` 索引，预热后交替执行 20 轮，显示耗时中位数和执行计划。
+    - MySQL 重启会清空 MEMORY 表。后端启动时从本地快照填充空表，也会迁移原版五行样本。若只重启了 MySQL，管理员可在「实验中心 → 索引 → HASH 实验表」中点击「重建 HASH 演示数据」。
   - `lab_ref_parent`（3 行，`pid PK` + `uk_lab_ref_name`）、`lab_ref_child`（2 行，`fk_lab_child_parent`）——实体/参照完整性演示
   - `lab_acl_demo`（2 行）——自主存取控制被授权对象
   - `lab_lock_demo`（2 行，`balance=100/100`，`CHECK (balance >= 0)`）——并发控制演示

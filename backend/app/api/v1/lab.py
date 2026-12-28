@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-from app.core import lab_service
+from app.core import lab_cities, lab_service
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_admin
 from app.models.sys_user import SysUser
@@ -81,6 +81,12 @@ def lab_view_demo_update(
     return success(data=res)
 
 
+@router.post("/views/demo/preview")
+def lab_view_preview(req: ViewUpdateRequest, user: SysUser = Depends(require_admin)):
+    """在独立事务中验证视图写入，读取对照行后回滚。"""
+    return success(data=lab_service.demo_update_view(req.id, req.description, None, user.user_id, preview=True))
+
+
 @router.post("/views/demo/reset")
 def lab_view_demo_reset(
     req: ViewResetRequest | None = None,
@@ -98,8 +104,11 @@ def lab_indexes(user: SysUser = Depends(get_current_user)):
 
 
 @router.get("/indexes/hash")
-def lab_hash_evidence(user: SysUser = Depends(get_current_user)):
-    return success(data=lab_service.hash_evidence())
+def lab_hash_evidence(
+    city_id: int = Query(default=lab_cities.DEFAULT_CITY, gt=0),
+    user: SysUser = Depends(get_current_user),
+):
+    return success(data=lab_service.hash_evidence(city_id))
 
 
 @router.post("/indexes/hash/reseed")

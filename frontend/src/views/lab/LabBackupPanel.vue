@@ -2,6 +2,8 @@
   <div class="panel">
     <el-alert v-if="errorMsg" type="error" :title="errorMsg" show-icon :closable="false" class="mb" />
 
+    <p class="lab-note">① 立即备份　→　② 核对文件与时间　→　③ 如需恢复，打开向导确认覆盖范围</p>
+    <div v-if="check" role="status" class="lab-feedback" :class="{failed:!check.ok}">{{ check.text }}</div>
     <el-card shadow="never" class="bk-card">
       <div class="bk-top">
         <el-tooltip :content="isAdmin ? 'mysqldump --single-transaction --routines --triggers --events（rdg_backup）' : '需管理员'" :disabled="isAdmin">
@@ -27,6 +29,50 @@
         </span>
       </div>
 
+      <div v-if="lastBackupResult" class="bk-result-line">
+        <el-tag type="success">最近一次手动备份 #{{ lastBackupResult.backup_id }}</el-tag>
+        <span class="mono bk-file">{{ lastBackupResult.file_name }}</span>
+        <span class="muted">{{ lastBackupResult.file_size_human }} · {{ lastBackupResult.duration_ms }} ms</span>
+      </div>
+      <div v-if="pruneResult" class="bk-result-line">
+        <el-tag type="warning">清理完成（keep_n={{ pruneResult.keep_n }}）</el-tag>
+        <span class="muted">删除 {{ (pruneResult.deleted || []).length }} 个文件 · 释放 {{ pruneResult.freed_bytes }} 字节 · 文件缺失 {{ (pruneResult.missing_files || []).length }} · 失败 {{ (pruneResult.failed || []).length }}</span>
+      </div>
+    </el-card>
+
+    <el-card v-if="restoreResult" shadow="never" class="bk-card bk-restore-result">
+      <template #header><span class="card-title">最近一次恢复结果</span></template>
+      <div class="kv-line">
+        <el-tag :type="restoreResult.restored ? 'success' : 'danger'">{{ restoreResult.restored ? '恢复已完成' : '未恢复' }}</el-tag>
+        <el-tag effect="plain">导入 {{ restoreResult.import_duration_ms }} ms</el-tag>
+        <el-tag effect="plain">总耗时 {{ restoreResult.duration_ms }} ms</el-tag>
+        <el-tag effect="plain">definer_stripped {{ restoreResult.definer_stripped }}</el-tag>
+        <el-tag effect="plain">regranted_routines {{ restoreResult.regranted_routines }}</el-tag>
+        <el-tag :type="restoreResult.baseline && restoreResult.baseline.all_ok ? 'success' : 'danger'">
+          {{ restoreResult.baseline?.all_ok ? '基线核对通过' : '基线存在偏差' }}
+        </el-tag>
+      </div>
+      <ul v-if="restoreResult.baseline?.items" class="baseline-check">
+        <li v-for="item in restoreResult.baseline.items" :key="item.key">{{ item.label }} · {{ item.ok ? '通过' : '有偏差' }} · 实际 {{ item.actual }}，预期 {{ item.expected }}</li>
+      </ul>
+      <div class="muted">
+        目标备份：<span class="mono">{{ restoreResult.file_name }}</span> ·
+        pre_restore 快照：<span class="mono">{{ restoreResult.pre_restore_file }}</span>（backup_record #{{ restoreResult.pre_restore_id }}）
+      </div>
+    </el-card>
+
+    <h3>备份时间线</h3>
+    <p v-if="!listData?.items.length" class="lab-note empty-list">{{ loading ? '正在读取备份记录…' : '还没有备份。点击「立即备份」创建第一个恢复点。' }}</p>
+    <ol v-else class="backup-line">
+      <li v-for="r in listData.items.slice(0,5)" :key="r.backup_id">
+        <div><strong>{{ r.created_at }} · {{ triggerNames[r.trigger_type] }}</strong>
+          <p>#{{ r.backup_id }}　{{ r.file_size_human }} · {{ r.status !== 'success' ? '备份失败' : r.file_exists ? '文件在盘' : '文件已清理' }}</p>
+        </div>
+        <el-button plain size="small" :disabled="!isAdmin || !r.file_exists || r.status !== 'success' || backingUp || restoring || pruning" @click="openRestore(r)">恢复向导</el-button>
+      </li>
+    </ol>
+    <details class="lab-more">
+      <summary>定时备份 · {{ sched?.enabled ? '已启用' : '未启用' }}</summary>
       <div class="bk-sched">
         <span class="bk-sched-title">定时备份</span>
         <el-switch v-model="form.enabled" active-text="启用" inactive-text="停用" :disabled="!isAdmin || saving" />
@@ -69,35 +115,9 @@
         </span>
       </div>
 
-      <div v-if="lastBackupResult" class="bk-result-line">
-        <el-tag type="success">最近一次手动备份 #{{ lastBackupResult.backup_id }}</el-tag>
-        <span class="mono bk-file">{{ lastBackupResult.file_name }}</span>
-        <span class="muted">{{ lastBackupResult.file_size_human }} · {{ lastBackupResult.duration_ms }} ms</span>
-      </div>
-      <div v-if="pruneResult" class="bk-result-line">
-        <el-tag type="warning">清理完成（keep_n={{ pruneResult.keep_n }}）</el-tag>
-        <span class="muted">删除 {{ (pruneResult.deleted || []).length }} 个文件 · 释放 {{ pruneResult.freed_bytes }} 字节 · 文件缺失 {{ (pruneResult.missing_files || []).length }} · 失败 {{ (pruneResult.failed || []).length }}</span>
-      </div>
-    </el-card>
-
-    <el-card v-if="restoreResult" shadow="never" class="bk-card bk-restore-result">
-      <template #header><span class="card-title">最近一次恢复结果</span></template>
-      <div class="kv-line">
-        <el-tag type="success">restored：{{ restoreResult.restored }}</el-tag>
-        <el-tag effect="plain">导入 {{ restoreResult.import_duration_ms }} ms</el-tag>
-        <el-tag effect="plain">总耗时 {{ restoreResult.duration_ms }} ms</el-tag>
-        <el-tag effect="plain">definer_stripped {{ restoreResult.definer_stripped }}</el-tag>
-        <el-tag effect="plain">regranted_routines {{ restoreResult.regranted_routines }}</el-tag>
-        <el-tag :type="restoreResult.baseline && restoreResult.baseline.all_ok ? 'success' : 'danger'">
-          基线守恒：{{ restoreResult.baseline && restoreResult.baseline.all_ok }}
-        </el-tag>
-      </div>
-      <div class="muted">
-        目标备份：<span class="mono">{{ restoreResult.file_name }}</span> ·
-        pre_restore 快照：<span class="mono">{{ restoreResult.pre_restore_file }}</span>（backup_record #{{ restoreResult.pre_restore_id }}）
-      </div>
-    </el-card>
-
+    </details>
+    <details class="lab-more">
+      <summary>完整台账与下载（{{ listData?.total || 0 }}）</summary>
     <div class="sec-head">
       <h3>备份台账（{{ listData ? listData.total : 0 }} 条）</h3>
       <span class="muted">trigger_type：manual 手动 / schedule 定时 / pre_restore 恢复前快照</span>
@@ -157,6 +177,9 @@
       </el-table-column>
     </el-table>
 
+    </details>
+    <details class="lab-more">
+      <summary>备份与恢复命令参考</summary>
     <el-collapse v-model="openCmd" class="mb">
       <el-collapse-item title="命令面板 · ① 手动 mysqldump（rdg_backup 账号）" name="dump">
         <pre class="mono cmd-box">{{ CMD_DUMP }}</pre>
@@ -175,7 +198,9 @@
       </el-collapse-item>
     </el-collapse>
 
-    <el-dialog v-model="restoreVisible" title="整库恢复（危险操作）" width="620px" :close-on-click-modal="false">
+    </details>
+    <el-dialog v-model="restoreVisible" title="整库恢复向导" width="min(620px,94vw)" append-to-body :show-close="!restoring" :close-on-press-escape="!restoring" :close-on-click-modal="false">
+      <h3 class="mb">{{ reviewed ? '第 2 步 · 手动确认整库恢复' : '第 1 步 · 核对恢复点和覆盖范围' }}</h3>
       <el-alert
         type="warning"
         :closable="false"
@@ -190,13 +215,15 @@
         </el-descriptions-item>
         <el-descriptions-item label="导入账号">rdg_lab_admin（自动剥离 dump 中 DEFINER 子句）</el-descriptions-item>
       </el-descriptions>
-      <div class="bk-restore-tip">
+      <p v-if="!reviewed">确认后系统会先创建恢复前快照，再导入所选文件并核对六项基线。请确认期间没有其他人写入数据。</p>
+      <div v-else class="bk-restore-tip">
         请输入 <strong class="mono">RESTORE</strong> 以确认（区分大小写；输入不符不会向后端发送请求）：
       </div>
-      <el-input v-model="confirmText" placeholder="RESTORE" maxlength="16" class="mono" :disabled="restoring" />
+      <el-input v-if="reviewed" v-model="confirmText" placeholder="RESTORE" maxlength="16" class="mono" :disabled="restoring" />
       <template #footer>
         <el-button :disabled="restoring" @click="restoreVisible = false">取消</el-button>
-        <el-button type="danger" :disabled="confirmText.trim() !== 'RESTORE' || restoring" :loading="restoring" @click="doRestore">
+        <el-button v-if="!reviewed" type="primary" @click="reviewed=true">下一步 · 确认风险</el-button>
+        <el-button v-else type="danger" :disabled="confirmText.trim() !== 'RESTORE' || restoring" :loading="restoring" @click="doRestore">
           确认恢复
         </el-button>
       </template>
@@ -210,6 +237,7 @@ import api, { errorMessage } from '../../api'
 import { ElMessage, ElMessageBox } from '../../plugins/services'
 import { useUserStore } from '../../stores/user'
 import Glyph from '../../components/Glyph.vue'
+import { useLab } from './labBook'
 
 const emit = defineEmits(['changed'])
 
@@ -287,6 +315,7 @@ async function loadAll () {
     ])
     listData.value = bkRes.data.data
     applySched(scRes.data.data)
+    check.value = null
   } catch (e) {
     errorMsg.value = errorMessage(e, '加载备份台账 / 调度配置失败')
   } finally {
@@ -302,6 +331,8 @@ async function doBackup () {
   try {
     const { data } = await api.post('/lab/backup')
     lastBackupResult.value = data.data
+    check.value = null
+    log('手动备份', `备份 #${data.data.backup_id} · ${data.data.file_size_human}`, data.data.file_size > 0, data.data)
     ElMessage.success(`备份完成：#${data.data.backup_id}（${data.data.file_size_human}，${data.data.duration_ms} ms）`)
     await loadAll()
   } catch (e) {
@@ -331,6 +362,7 @@ async function saveSchedule () {
     }
     const { data } = await api.put('/lab/backup-schedule', payload)
     applySched(data.data)
+    check.value = null
     ElMessage.success(payload.enabled ? `调度已保存，next_run_at=${data.data.next_run_at || '—'}` : '调度已停用（next_run_at 已清空）')
   } catch (e) {
     errorMsg.value = errorMessage(e, '保存调度失败')
@@ -355,6 +387,7 @@ async function doPrune () {
   errorMsg.value = ''
   try {
     const { data } = await api.post('/lab/backups/prune')
+    check.value = null
     pruneResult.value = data.data
     ElMessage.success(`清理完成：删除 ${(data.data.deleted || []).length} 个文件`)
     await loadAll()
@@ -386,6 +419,7 @@ async function download (row) {
 
 function openRestore (row) {
   if (!isAdmin.value || !row) return
+  reviewed.value = false
   restoreTarget.value = row
   confirmText.value = ''
   restoreVisible.value = true
@@ -393,7 +427,7 @@ function openRestore (row) {
 
 /** POST /lab/backups/{id}/restore（admin）：前端先校验手输 RESTORE，后端再校验一次 */
 async function doRestore () {
-  if (!isAdmin.value || restoring.value || !restoreTarget.value) return
+  if (!isAdmin.value || restoring.value || !restoreTarget.value || !reviewed.value) return
   if (confirmText.value.trim() !== 'RESTORE') {
     ElMessage.warning('请输入 RESTORE 以确认恢复')
     return
@@ -403,8 +437,12 @@ async function doRestore () {
   try {
     const { data } = await api.post(`/lab/backups/${restoreTarget.value.backup_id}/restore`, { confirm: 'RESTORE' })
     restoreResult.value = data.data
+    check.value = null
+    const ok = data.data.restored && data.data.baseline?.all_ok
+    log('整库恢复', `恢复点 #${restoreTarget.value.backup_id}，恢复前快照 #${data.data.pre_restore_id}，${ok ? '基线一致' : '请核对基线'}`, !!ok, data.data)
     restoreVisible.value = false
-    ElMessage.success(`恢复完成（${data.data.duration_ms} ms，基线守恒：${data.data.baseline && data.data.baseline.all_ok}）`)
+    if (ok) ElMessage.success('恢复完成，基线核对通过')
+    else ElMessage.warning('恢复结果与预期不符，请检查环境详情')
     emit('changed')
     await loadAll()
   } catch (e) {
@@ -429,10 +467,37 @@ async function copyText (text) {
   }
 }
 
+const { log, play } = useLab('e')
+const reviewed = ref(false)
+const check = ref(null)
+const triggerNames = { manual:'手动备份', schedule:'定时备份', pre_restore:'恢复前快照' }
+async function inspect() {
+  check.value = null
+  errorMsg.value = ''
+  try {
+    const [bk, schedule] = await Promise.all([api.get('/lab/backups',{params:{limit:50}}),api.get('/lab/backup-schedule')])
+    listData.value = bk.data.data
+    const files = listData.value.items.filter(r => r.status === 'success' && r.file_exists && r.file_size > 0)
+    const text = `调度${schedule.data.data.enabled ? '已启用' : '未启用'}。最近 ${listData.value.total} 条记录中有 ${files.length} 个成功且在盘的非空文件。` +
+      (files.length ? '仅检查台账与文件状态，未执行恢复。' : '请先手动创建备份。')
+    check.value = {ok:files.length > 0, text}
+    log('备份状态检查', text, files.length ? true : null, listData.value)
+    return true
+  } catch(e) { errorMsg.value = errorMessage(e,'检查失败') }
+}
+defineExpose({runDemo:()=>play([['核对调度与备份台账', inspect]]),
+  pending:computed(()=>loading.value || restoring.value || backingUp.value || pruning.value || saving.value || restoreVisible.value)})
 onMounted(loadAll)
 </script>
 
 <style scoped>
+.baseline-check{padding-left:18px;font-size:13px;margin:12px 0}
+.backup-line{list-style:none;border-left:2px solid #d5e8df;margin:12px 8px 20px}
+.backup-line li{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;position:relative;padding:8px 0 8px 18px}
+.backup-line li:before{content:"";position:absolute;left:-6px;top:14px;width:10px;height:10px;border-radius:50%;background:var(--green)}
+.backup-line p{font-size:13px;color:var(--muted)}
+.empty-list{padding:18px;border-radius:10px;background:#f4f8f6;margin:10px 0}
+
 .mb { margin-bottom: 12px; }
 .mono { font-family: ui-monospace, SFMono-Regular, Consolas, 'Courier New', monospace; }
 .bk-card { margin-bottom: 14px; }
