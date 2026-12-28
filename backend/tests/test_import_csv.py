@@ -108,3 +108,37 @@ def test_csv_precheck_respects_image_and_bbox_rules(upload_client, with_rules):
         ("s6", 3, "第6行: bbox_json 不是合法的 JSON"),
     ] if with_rules else [])
     db.commit.assert_called_once()
+
+
+def test_precheck_filters_disabled_and_checks_sprint_rules():
+    """预检需跳过 enabled=0 规则，并覆盖 range / referential_integrity / class_imbalance。"""
+    from app.api.v1.imports import _precheck_rows
+
+    rules = [
+        QualityRule(rule_id=10, rule_type="required", field_name="label", severity="high", enabled=0),
+        QualityRule(rule_id=11, rule_type="range", field_name="numeric_value", severity="medium",
+                    params='{"min":0,"max":1}', enabled=1),
+        QualityRule(rule_id=12, rule_type="referential_integrity", field_name="label", severity="medium", enabled=1),
+        QualityRule(rule_id=13, rule_type="class_imbalance", field_name="label", severity="medium",
+                    threshold="25", enabled=1),
+    ]
+    rows = [
+        {"sample_no": "s1", "image_path": "a.jpg", "label": "car", "bbox_json": "{}", "numeric_value": "0.5"},
+        {"sample_no": "s2", "image_path": "b.jpg", "label": "car", "bbox_json": "{}", "numeric_value": "1.5"},
+        {"sample_no": "s3", "image_path": "c.jpg", "label": "car", "bbox_json": "{}", "numeric_value": "bad"},
+        {"sample_no": "s4", "image_path": "d.jpg", "label": "car", "bbox_json": "{}", "numeric_value": ""},
+        {"sample_no": "s5", "image_path": "e.jpg", "label": "alien", "bbox_json": "{}", "numeric_value": "0.8"},
+        {"sample_no": "s6", "image_path": "f.jpg", "label": "", "bbox_json": "{}", "numeric_value": "0.2"},
+    ]
+    issues = _precheck_rows(rows, rules, {"car", "truck"})
+    by_rule = [(i["rule_id"], i["sample_no"], i["field"], i["reason"]) for i in issues]
+
+    # enabled=0 的 required(label) 不应触发 s6
+    assert all(r_id != 10 for r_id, *_ in by_rule)
+    # range: s2 越界 + s3 非合法数值
+    assert any(r_id == 11 and sn == "s2" and "超出阈值" in msg for r_id, sn, _, msg in by_rule)
+    assert any(r_id == 11 and sn == "s3" and "不是合法数值" in msg for r_id, sn, _, msg in by_rule)
+    # referential_integrity: s5 的 alien 不在字典
+    assert any(r_id == 12 and sn == "s5" and "引用完整性" in msg for r_id, sn, _, msg in by_rule)
+    # class_imbalance: alien 占 1/5 = 20% < 25%
+    assert any(r_id == 13 and sn == "s5" and "20.00%" in msg for r_id, sn, _, msg in by_rule)

@@ -37,12 +37,14 @@ CREATE TABLE IF NOT EXISTS lab_view_dataset (
 
 CREATE TABLE IF NOT EXISTS lab_hash_demo (
   id         INT UNSIGNED NOT NULL AUTO_INCREMENT,
-  bucket_key VARCHAR(32)  NOT NULL,
-  payload    VARCHAR(128) NULL,
+  bucket_key INT UNSIGNED NOT NULL COMMENT 'GeoNames ID',
+  payload    CHAR(2) NOT NULL COMMENT '国家或地区代码',
+  latitude   DECIMAL(7,5) NOT NULL,
+  longitude  DECIMAL(8,5) NOT NULL,
+  population INT UNSIGNED NOT NULL,
   PRIMARY KEY (id) USING BTREE,
   KEY idx_lab_hash_key (bucket_key) USING HASH
-) ENGINE=MEMORY DEFAULT CHARSET=utf8mb4
-  COMMENT='HASH 索引演示（MEMORY：重启行清空、索引结构持久；仅等值查找）';
+) ENGINE=MEMORY DEFAULT CHARSET=ascii COMMENT='GeoNames cities1000 · CC BY 4.0';
 -- 注：PK 显式 USING BTREE，使全库 index_type='HASH' 恰好 1 条（PRIMARY 不再计为 HASH）。
 
 CREATE TABLE IF NOT EXISTS lab_ref_parent (
@@ -131,16 +133,8 @@ INSERT INTO lab_view_dataset (id, dataset_code, name, description)
 SELECT 3, 'L-003', '语义分割集·视图副本', '种子描述：一键复原回到本行文本'
   FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM lab_view_dataset WHERE id = 3);
 
-INSERT INTO lab_hash_demo (id, bucket_key, payload)
-SELECT 1, 'K1', 'seed-A' FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM lab_hash_demo WHERE id = 1);
-INSERT INTO lab_hash_demo (id, bucket_key, payload)
-SELECT 2, 'K2', 'seed-B' FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM lab_hash_demo WHERE id = 2);
-INSERT INTO lab_hash_demo (id, bucket_key, payload)
-SELECT 3, 'K3', 'seed-C' FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM lab_hash_demo WHERE id = 3);
-INSERT INTO lab_hash_demo (id, bucket_key, payload)
-SELECT 4, 'K4', 'seed-D' FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM lab_hash_demo WHERE id = 4);
-INSERT INTO lab_hash_demo (id, bucket_key, payload)
-SELECT 5, 'K5', 'seed-E' FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM lab_hash_demo WHERE id = 5);
+-- GeoNames cities1000 共 172619 行，后端首次启动时从 app/data/cities1000.tsv.gz
+-- 批量载入空表。重建和复位使用同一份快照。数据来源与许可见 app/data/README.md。
 
 INSERT INTO lab_ref_parent (pid, name)
 SELECT 1, 'L-001' FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM lab_ref_parent WHERE pid = 1);

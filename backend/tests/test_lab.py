@@ -1,4 +1,4 @@
-"""研数盾 · 数据库实验中心（/api/v1/lab/*）接口测试（ARCH §4.5 的 20 个用例）。
+"""研数盾 · 数据库实验中心（/api/v1/lab/*）接口测试（ARCH §4.5 的接口用例）。
 
 运行：cd backend && ./.venv312/Scripts/python.exe -m pytest tests -q
 
@@ -19,6 +19,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import settings
+from app.core.lab_cities import ROW_COUNT, initialize
 from app.core.lab_db import backup_dir_path
 from app.main import app
 
@@ -59,6 +60,15 @@ def _user_id(admin_token: str, username: str) -> int:
         if u["username"] == username:
             return int(u["user_id"])
     raise AssertionError(f"用户不存在：{username}")
+
+
+def _draft_version_id(admin_token: str) -> int:
+    """动态读取当前库中演示草稿版本 V1.2 的 version_id，兼容全新初始化的非 17 自增 ID。"""
+    r = client.get(f"{API}/lab/overview", headers=_auth(admin_token))
+    assert r.status_code == 200, r.text
+    vid = r.json()["data"].get("draft_version_id")
+    assert isinstance(vid, int) and vid > 2, f"未解析到 V1.2 draft version_id: {r.json()}"
+    return vid
 
 
 def _reset_alice_password(admin_token: str, new_password: str = ALICE_PWD) -> None:
@@ -112,13 +122,15 @@ def test_lab_requires_token():
 def test_lab_member_forbidden_write(admin_token, alice_token):
     h = _auth(alice_token)
     alice_id = _user_id(admin_token, "alice")
+    draft_vid = _draft_version_id(admin_token)
     write_calls = [
         ("POST", f"{API}/lab/views/ensure", None),
         ("POST", f"{API}/lab/views/demo/update", {"id": 1, "description": "x"}),
+        ("POST", f"{API}/lab/views/demo/preview", {"id": 1, "description": "x"}),
         ("POST", f"{API}/lab/views/demo/reset", {"id": 1}),
         ("POST", f"{API}/lab/indexes/hash/reseed", None),
         ("POST", f"{API}/lab/integrity/run", {"case_id": "pk_dup"}),
-        ("POST", f"{API}/lab/routines/run", {"name": "fn_quality_score", "args": [17]}),
+        ("POST", f"{API}/lab/routines/run", {"name": "fn_quality_score", "args": [draft_vid]}),
         ("POST", f"{API}/lab/triggers/demo", {"version_id": 1}),
         ("POST", f"{API}/lab/backup", None),
         ("POST", f"{API}/lab/backups/prune", {}),
@@ -154,9 +166,11 @@ def test_overview_baseline(admin_token):
     baseline = d["baseline"]
     assert baseline["all_ok"] is True, baseline
     items = {i["key"]: i for i in baseline["items"]}
+    draft_vid = d["draft_version_id"]
+    assert isinstance(draft_vid, int) and draft_vid > 2
     assert len(items) == 6
     assert items["dataset"]["actual"] == "1"
-    assert re.fullmatch(r"1:V1\.0:released,2:V1\.1:released,\d+:V1\.2:draft", items["dataset_version"]["actual"])
+    assert items["dataset_version"]["actual"] == f"1:V1.0:released,2:V1.1:released,{draft_vid}:V1.2:draft"
     assert items["quality_rule"]["actual"] == "9"
     assert items["sample_record"]["actual"] == "15"
     assert items["open_issue"]["actual"] == "1"
@@ -205,6 +219,21 @@ def test_views_list_and_rows(admin_token):
     r = client.get(f"{API}/lab/views/sys_user/rows", headers=h)
     assert r.status_code == 404
     assert client.get(f"{API}/lab/views/sys_user/definition", headers=h).status_code == 404
+
+
+def test_lab_preview_rollback(admin_token):
+    h = _auth(admin_token)
+    url = f"{API}/lab/views/demo"
+    before = client.post(f"{url}/query", headers=h).json()["data"]["rows"]
+    row = next(r for r in before if r["id"] == 2)
+    desc = "预演" if row["description"] != "预演" else "预演 2"
+    res = client.post(f"{url}/preview", headers=h, json={"id": 2, "description": desc})
+    assert res.status_code == 200, res.text
+    data = res.json()["data"]
+    assert data["changed"] and data["synced"] and data["rolled_back"] and data["restored"]
+    assert data["old_description"] == row["description"]
+    assert data["base_row"]["description"] == data["view_row"]["description"] == desc
+    assert client.post(f"{url}/query", headers=h).json()["data"]["rows"] == before
 
 
 def test_view_update_and_reset(admin_token):
@@ -258,6 +287,7 @@ def test_indexes_stats(admin_token):
 
 
 def test_hash_index_demo(admin_token):
+    initialize()  # 模块级 TestClient 未进入 lifespan
     h = _auth(admin_token)
     r = client.get(f"{API}/lab/indexes/hash", headers=h)
     assert r.status_code == 200, r.text
@@ -265,11 +295,18 @@ def test_hash_index_demo(admin_token):
     assert d["table"] == "lab_hash_demo"
     assert d["engine"] == "MEMORY"
     assert d["hash_index_count"] == 1
+    scan, indexed = d["benchmark"]
+    assert not scan["plan"]["key"] and indexed["plan"]["key"] == "idx_lab_hash_key"
+    assert scan["matches"] == indexed["matches"] == 1
+    assert d["ready"] and d["rounds"] == 20
+    assert d["city"]["bucket_key"] == 1816670 and d["city"]["payload"] == "CN"
+    assert client.get(f"{API}/lab/indexes/hash?city_id=7", headers=h).status_code == 400
+    assert min(scan["median_ms"], indexed["median_ms"]) >= 0
     hashes = [i for i in d["indexes"] if i["index_type"] == "HASH"]
     assert len(hashes) == 1
     assert hashes[0]["index_name"] == "idx_lab_hash_key"
     assert hashes[0]["columns"] == ["bucket_key"]
-    assert d["rows"] == 5
+    assert d["rows"] == ROW_COUNT
     assert d["btree_contrast"]["index_name"] == "idx_issue_dashboard"
     assert d["btree_contrast"]["index_type"] == "BTREE"
     assert d["explain"]["rows"] and d["explain_forced"]["rows"]
@@ -277,11 +314,12 @@ def test_hash_index_demo(admin_token):
     r = client.post(f"{API}/lab/indexes/hash/reseed", headers=h)
     assert r.status_code == 200, r.text
     d = r.json()["data"]
-    assert d["rows_after"] == 5
+    assert d["rows_after"] == ROW_COUNT
     assert "rows_before" in d
-    # 重建后仍 5 行、hash 证据不变
-    again = client.get(f"{API}/lab/indexes/hash", headers=h).json()["data"]
-    assert again["rows"] == 5 and again["hash_index_count"] == 1
+    # 重建后仍是完整快照，支持切换城市
+    again = client.get(f"{API}/lab/indexes/hash?city_id=2988507", headers=h).json()["data"]
+    assert again["city"]["name"] == "巴黎"
+    assert again["rows"] == ROW_COUNT and again["hash_index_count"] == 1
 
 
 # ------------------------------------------------------------
@@ -335,13 +373,15 @@ def test_routines_list_and_whitelist(admin_token):
     # 非白名单过程只展示定义、不开放调用
     by_name = {x["name"]: x for x in d["procedures"]}
     assert by_name["sp_publish_version"]["callable"] is False
+    draft_vid = d["draft_version_id"]
+    assert isinstance(draft_vid, int) and draft_vid > 2
+    fn_by_name = {x["name"]: x for x in d["functions"]}
+    assert fn_by_name["fn_quality_score"]["default_args"] == [draft_vid]
 
     def run(name: str, args: list[int]):
         return client.post(f"{API}/lab/routines/run", headers=h, json={"name": name, "args": args})
 
-    draft_id = d["demo_draft_id"]
-    assert draft_id > 0
-    r = run("fn_quality_score", [draft_id])
+    r = run("fn_quality_score", [draft_vid])
     assert r.status_code == 200, r.text
     d = r.json()["data"]
     assert d["kind"] == "function"
@@ -360,13 +400,13 @@ def test_routines_list_and_whitelist(admin_token):
     assert d["row_count"] == 6
 
     # 写/维护过程（不在白名单）→ 400
-    r = run("sp_publish_version", [17])
+    r = run("sp_publish_version", [draft_vid])
     assert r.status_code == 400
     # 未知名字 → 400
     r = run("sp_not_exists", [])
     assert r.status_code == 400
     # 参数个数不匹配 → 400
-    r = run("fn_quality_score", [17, 18])
+    r = run("fn_quality_score", [draft_vid, draft_vid + 1])
     assert r.status_code == 400
     assert "参数个数不匹配" in r.json()["message"]
 
@@ -394,14 +434,15 @@ def test_trigger_list_and_demo(admin_token, admin_conn_ready):
     assert d["version_after"] == "V1.0"
     assert d["unchanged"] is True
     assert d["sqlstate"] == "45000"
+    draft_vid = _draft_version_id(admin_token)
     assert d["control"] is not None
+    assert d["control"]["version_id"] == draft_vid
     assert d["control"]["version_no_after_rollback"] == "V1.2"
-    draft_id = d["control"]["version_id"]
     assert d["control"]["status"] == "draft"
     assert d["control"]["allowed"] is True
 
     # 仅支持演示已发布版本（1/2）→ 其他 id 一律 400
-    r = client.post(f"{API}/lab/triggers/demo", headers=h, json={"version_id": draft_id})
+    r = client.post(f"{API}/lab/triggers/demo", headers=h, json={"version_id": draft_vid})
     assert r.status_code == 400
     r = client.post(f"{API}/lab/triggers/demo", headers=h, json={"version_id": 999999})
     assert r.status_code == 400
@@ -710,7 +751,7 @@ def test_reset_demo_idempotent(admin_token):
     h = _auth(admin_token)
     expect = {
         "lab_view_dataset": 3,
-        "lab_hash_demo": 5,
+        "lab_hash_demo": ROW_COUNT,
         "lab_ref_parent": 3,
         "lab_ref_child": 2,
         "lab_acl_demo": 2,

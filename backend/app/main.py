@@ -17,13 +17,14 @@ from app.core.errors import (
     validation_exception_handler,
 )
 from app.core.lab_db import LabConfigMissing
-from app.core import lab_service
+from app.core import lab_cities, lab_service
 from app.api.v1 import api_router
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # 实验中心定时备份调度（单实例假设；RDG_DISABLE_SCHEDULER=1 或配置关闭则不启动）
+    lab_cities.initialize()
     stop_event = lab_service.start_scheduler()
     try:
         yield

@@ -8,10 +8,9 @@ from starlette.background import BackgroundTask
 
 from app.core.reproduction import build_package
 from app.models.audit_log import AuditLog
-from app.models.project import ProjectMember
 from app.core.database import get_db
 from app.core.deps import get_current_user
-from app.core.permissions import require_project_role
+from app.core.permissions import allowed_project_ids, require_project_role
 from app.models.sys_user import SysUser
 from app.models.experiment import Experiment, ExperimentMetric, ExperimentVersion, ExperimentConfig
 from app.models.dataset_version import DatasetVersion
@@ -54,11 +53,14 @@ def _experiment_detail(db: Session, experiment_id: int) -> dict:
 
 @router.get("")
 def list_experiments(project_id: int | None = None, db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
+    pids = allowed_project_ids(db, user)
+    if project_id is not None:
+        require_project_role(db, user, project_id, "viewer")
     q = db.query(Experiment)
-    if user.role != "admin":
-        q = q.join(ProjectMember, ProjectMember.project_id == Experiment.project_id).filter(
-            ProjectMember.user_id == user.user_id
-        )
+    if pids is not None:
+        if not pids:
+            return success(data=[])
+        q = q.filter(Experiment.project_id.in_(pids))
     if project_id:
         q = q.filter(Experiment.project_id == project_id)
     exps = q.order_by(Experiment.created_at.desc()).all()

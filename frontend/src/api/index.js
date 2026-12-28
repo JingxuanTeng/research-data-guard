@@ -1,7 +1,9 @@
 import axios from 'axios'
 
+const BASE_PREFIX = (import.meta.env.BASE_URL || '/').replace(/\/$/, '')
+
 const api = axios.create({
-  baseURL: '/api/v1',
+  baseURL: `${BASE_PREFIX}/api/v1`,
   timeout: 30000,
 })
 
@@ -41,10 +43,10 @@ api.interceptors.response.use(
       }
     }
     // 登录页自身返回 401 时只提示，不跳转（否则整页刷新会丢掉错误提示）
-    if (status === 401 && !window.location.pathname.startsWith('/login')) {
+    if (status === 401 && !window.location.pathname.startsWith(`${BASE_PREFIX}/login`)) {
       localStorage.removeItem('token')
       localStorage.removeItem('userInfo')
-      window.location.href = '/login'
+      window.location.href = `${BASE_PREFIX}/login`
     }
     return Promise.reject(error)
   }

@@ -1,5 +1,7 @@
 """导入与质检接口"""
 import csv
+from collections import Counter
+from decimal import Decimal, InvalidOperation
 import hashlib
 import io
 import json
@@ -74,18 +76,63 @@ def _allowed_labels(db: Session, dataset_id: int) -> set[str]:
     return allowed
 
 
+def _range_bounds(rule: QualityRule) -> tuple[Decimal | None, Decimal | None]:
+    """解析 range 规则的 min/max 阈值（params: {"min":0,"max":1}）。"""
+    try:
+        params = json.loads(rule.params or "{}")
+    except (ValueError, RecursionError):
+        return None, None
+    if not isinstance(params, dict):
+        return None, None
+    bounds: list[Decimal | None] = []
+    for key in ("min", "max"):
+        raw = params.get(key)
+        if raw is None or raw == "":
+            bounds.append(None)
+            continue
+        try:
+            d = Decimal(str(raw))
+            bounds.append(d if d.is_finite() else None)
+        except InvalidOperation:
+            bounds.append(None)
+    return bounds[0], bounds[1]
+
+
 def _precheck_rows(rows: list[dict], rules: list[QualityRule], allowed_labels: set[str]) -> list[dict]:
-    """按导入预检规则（required/unique/enum/format）重算预检异常，返回结构化明细。
+    """按导入预检规则（对齐 sp_run_quality_check 的 8 类启用规则）重算预检异常，返回结构化明细。
 
     与版本级质检 sp_run_quality_check 分离：预检异常不落 quality_issue（version_id 非空约束），
     只存 import_batch.issue_count 冗余列；异常 CSV 下载时由本函数按 rows_json 重算。
     """
+    active_rules = [r for r in rules if r.enabled is None or int(r.enabled) != 0]
+
     def find_rule(rule_type: str, field_name: str) -> QualityRule | None:
-        return next((r for r in rules if r.rule_type == rule_type and r.field_name == field_name), None)
+        return next((r for r in active_rules if r.rule_type == rule_type and r.field_name == field_name), None)
 
     path_format_rule = find_rule("format", "image_path")
     bbox_format_rule = find_rule("format", "bbox_json") or find_rule("json_format", "bbox_json")
     required_bbox_keys = _bbox_keys(bbox_format_rule) if bbox_format_rule else []
+    range_rules = [(r, *_range_bounds(r)) for r in active_rules if r.rule_type == "range"]
+    ref_rule = find_rule("referential_integrity", "label")
+    imbalance_rule = find_rule("class_imbalance", "label")
+
+    label_counts: Counter[str] = Counter()
+    total_labeled = 0
+    imbalance_threshold = Decimal("5")
+    if imbalance_rule:
+        raw_threshold = (imbalance_rule.threshold or "").strip()
+        if raw_threshold:
+            try:
+                parsed_th = Decimal(raw_threshold)
+                if parsed_th.is_finite():
+                    imbalance_threshold = parsed_th
+            except InvalidOperation:
+                pass
+        for row in rows:
+            lbl = (row.get("label") or "").strip()
+            if lbl:
+                label_counts[lbl] += 1
+                total_labeled += 1
 
     issues: list[dict] = []
     seen: set[str] = set()
@@ -119,6 +166,20 @@ def _precheck_rows(rows: list[dict], rules: list[QualityRule], allowed_labels: s
             issues.append({"line": line, "field": "label", "reason": f"label={label}不在合法值列表中",
                            "raw_value": label, "sample_no": sample_no, "rule_id": rule.rule_id, "severity": rule.severity})
 
+        if label and allowed_labels and label not in allowed_labels and ref_rule:
+            issues.append({"line": line, "field": "label", "reason": f"label={label} 在标签字典中不存在（引用完整性）",
+                           "raw_value": label, "sample_no": sample_no, "rule_id": ref_rule.rule_id, "severity": ref_rule.severity})
+
+        if label and imbalance_rule and total_labeled > 0:
+            pct = (Decimal(label_counts[label]) * Decimal(100)) / Decimal(total_labeled)
+            if pct < imbalance_threshold:
+                issues.append({
+                    "line": line, "field": "label",
+                    "reason": f"label={label} 占比 {pct:.2f}% 低于阈值 {imbalance_threshold:.2f}%",
+                    "raw_value": label, "sample_no": sample_no,
+                    "rule_id": imbalance_rule.rule_id, "severity": imbalance_rule.severity,
+                })
+
         rule = find_rule("required", "image_path")
         if not image_path and rule:
             issues.append({"line": line, "field": "image_path", "reason": "image_path必填但为空",
@@ -134,6 +195,30 @@ def _precheck_rows(rows: list[dict], rules: list[QualityRule], allowed_labels: s
                 issues.append({"line": line, "field": "bbox_json", "reason": detail,
                                "raw_value": bbox_str, "sample_no": sample_no,
                                "rule_id": bbox_format_rule.rule_id, "severity": bbox_format_rule.severity})
+
+        for r_rule, min_v, max_v in range_rules:
+            raw_num = (row.get(r_rule.field_name) or "").strip()
+            if not raw_num:
+                continue
+            try:
+                num_val = Decimal(raw_num)
+                if not num_val.is_finite():
+                    raise InvalidOperation
+            except InvalidOperation:
+                issues.append({
+                    "line": line, "field": r_rule.field_name,
+                    "reason": f"{r_rule.field_name}={raw_num} 不是合法数值",
+                    "raw_value": raw_num, "sample_no": sample_no,
+                    "rule_id": r_rule.rule_id, "severity": r_rule.severity,
+                })
+                continue
+            if (min_v is not None and num_val < min_v) or (max_v is not None and num_val > max_v):
+                issues.append({
+                    "line": line, "field": r_rule.field_name,
+                    "reason": f"{r_rule.field_name}={raw_num} 超出阈值 {r_rule.params}",
+                    "raw_value": raw_num, "sample_no": sample_no,
+                    "rule_id": r_rule.rule_id, "severity": r_rule.severity,
+                })
 
     return issues
 

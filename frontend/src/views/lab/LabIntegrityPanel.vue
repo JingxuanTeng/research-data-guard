@@ -1,18 +1,17 @@
 <template>
   <div class="panel">
     <el-alert v-if="errorMsg" type="error" :title="errorMsg" show-icon :closable="false" class="mb" />
-    <p class="li-intro">
-      每个用例都在<strong>显式事务</strong>中执行一条故意违反约束的语句，捕获 MySQL 原生错误码后立即 <span class="mono">ROLLBACK</span>；
-      对比执行前后行数（<span class="mono">rows_before == rows_after</span>）证明<strong>约束拦截 + 零副作用</strong>。
-    </p>
-
+    <p class="lab-note">选择一个用例执行，系统会立即回滚。自动演示仅运行前三个实验表用例，后两个业务表用例需手动选择。</p>
+    <div v-if="result" role="status" class="lab-feedback" :class="{failed:!passed(result)}">
+      {{ result.title }} · {{ describe(result) }}
+    </div>
     <el-row :gutter="14">
       <el-col :xs="24" :lg="10">
         <div class="li-case-list">
-          <div v-for="c in CASES" :key="c.id" class="li-case-item">
+          <div v-for="c in CASES" :key="c.id" class="li-case-item" :class="{chosen:result?.case_id===c.id}">
             <div class="li-case-meta">
-              <strong>{{ c.label }}</strong>
-              <span class="muted">{{ c.desc }}</span>
+              <strong>{{ c.label.split("（")[0] }}</strong> <span class="case-log" v-if="checks[c.id]">{{ passed(checks[c.id]) ? "已通过" : "未通过" }} · 实际 {{ checks[c.id].errno }}</span>
+              <span class="muted">{{ c.label.split("（")[1].slice(0,-1) }} · 预期 {{ c.desc.split("MySQL ")[1] }}</span>
             </div>
             <el-tooltip :content="isAdmin ? c.sql : '需管理员'" :disabled="isAdmin">
               <span>
@@ -32,12 +31,12 @@
       <el-col :xs="24" :lg="14">
         <el-card shadow="never" class="li-result-card">
           <template #header><span class="card-title">执行结果（事务内执行 → 立即 ROLLBACK）</span></template>
-          <el-empty v-if="!result" description="选择左侧任一完整性用例" :image-size="56" />
+          <el-empty v-if="!result" description="选择一个用例查看行数和回滚结果" :image-size="56" />
           <template v-else>
             <div class="li-err-box" :class="result.ok ? 'is-ok' : 'is-bad'">
               <div class="li-err-line">
                 <el-tag :type="result.ok ? 'success' : 'danger'" effect="dark">
-                  {{ result.ok ? '预期报错 ✓' : '未按预期' }}
+                  {{ result.ok ? '符合预期' : '未按预期' }}
                 </el-tag>
                 <span class="li-errno">errno <strong>{{ result.errno }}</strong></span>
                 <span class="muted">期望 {{ result.expect_errno }} · sqlstate {{ result.sqlstate || '—' }}</span>
@@ -50,8 +49,8 @@
 
             <el-table :data="rowsRows" size="small" border class="mb">
               <el-table-column prop="table" label="表" min-width="160" />
-              <el-table-column prop="before" label="rows_before" width="110" align="right" />
-              <el-table-column prop="after" label="rows_after" width="110" align="right" />
+              <el-table-column prop="before" label="执行前" width="110" align="right" />
+              <el-table-column prop="after" label="回滚后" width="110" align="right" />
               <el-table-column label="行数未变" width="92" align="center">
                 <template #default="{ row }">
                   <el-tag v-if="row.before === row.after" type="success" size="small" effect="plain">✓</el-tag>
@@ -61,8 +60,8 @@
             </el-table>
 
             <div class="kv-line">
-              <el-tag :type="result.unchanged ? 'success' : 'danger'">unchanged：{{ result.unchanged }}</el-tag>
-              <el-tag effect="plain">rolled_back：{{ result.rolled_back }}</el-tag>
+              <el-tag :type="result.unchanged ? 'success' : 'danger'">{{ result.unchanged ? '行数未变' : '行数变化' }}</el-tag>
+              <el-tag effect="plain">{{ result.rolled_back ? '已回滚' : '未回滚' }}</el-tag>
               <el-tag effect="plain">连接：{{ result.conn_scope }}</el-tag>
             </div>
           </template>
@@ -76,6 +75,7 @@
 import { computed, ref } from 'vue'
 import api, { errorMessage } from '../../api'
 import { useUserStore } from '../../stores/user'
+import { useLab } from './labBook'
 
 const CASES = [
   {
@@ -133,12 +133,23 @@ async function runCase(caseId) {
   try {
     const { data } = await api.post('/lab/integrity/run', { case_id: caseId })
     result.value = data.data
+    checks.value[caseId] = data.data
+    log(data.data.title, describe(data.data), passed(data.data), data.data)
+    return passed(data.data)
   } catch (e) {
     errorMsg.value = errorMessage(e, '完整性演示执行失败')
   } finally {
     running.value = ''
   }
 }
+const { log, play } = useLab('c')
+const checks = ref({})
+function passed(d) { return d.ok && d.unchanged && d.rolled_back }
+function describe(d) {
+  return `预期错误码 ${d.expect_errno}，实际 ${d.errno}${d.normalized_from_1216 ? '（由 1216 归一化）' : ''}。` +
+    (passed(d) ? '约束生效，已回滚，行数不变。' : '验证未通过，请查看执行明细。')
+}
+defineExpose({runDemo: () => play(CASES.slice(0,3).map(c=>[c.label.split('（')[0],()=>runCase(c.id)])), pending:running})
 </script>
 
 <style scoped>
@@ -151,6 +162,9 @@ async function runCase(caseId) {
   padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fafcfb;
 }
 .li-case-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.li-case-item.chosen{border-color:#79bba7;background:#f1faf6}
+.case-log,.is-ok .li-errno strong,.is-ok .li-err-msg{color:var(--green);font-size:13px}
+.li-case-list{margin-bottom:16px}
 .li-case-meta strong { font-size: 13px; }
 .li-result-card { margin-bottom: 14px; }
 .card-title { font-weight: 600; font-size: 14px; }

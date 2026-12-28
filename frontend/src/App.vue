@@ -6,6 +6,7 @@ import { useUserStore } from './stores/user'
 import { groups, pages, activePage } from './router/navigation'
 import api from './api'
 import Glyph from './components/Glyph.vue'
+import OnboardingTour from './components/OnboardingTour.vue'
 import './styles/shell.css'
 import { currentTheme, toggleTheme } from './utils/theme'
 
@@ -14,23 +15,60 @@ const router = useRouter()
 const account = useUserStore()
 const active = computed(() => activePage(route.path))
 const details = {
-  ProjectDetail: '项目详情',
+  ProjectDetail: '成员与项目详情',
   PermissionMatrix: '权限矩阵',
+  DatasetWorkspace: '数据工作区',
+  Datasets: '数据集列表',
   Import: '数据导入',
   VersionTimeline: '版本时间线',
   BatchList: '批次追踪',
+  QualityReport: '质量体检报告',
   QualityBoard: '质检看板',
+  Versions: '版本管理',
   Publish: '修复与发布',
+  Experiments: '实验管理',
   ExperimentCompare: '实验对比',
+  Lineage: '数据血缘',
+  Dashboard: '全局概览',
+  System: '系统管理',
+  Audit: '审计日志',
   Lab: '数据库实验中心',
 }
 const rail = ref(localStorage.getItem('rdg:rail') === '1')
 const opened = ref(false)
 const search = ref(false)
-const help = ref(false)
+const tourOpen = ref(false)
+const layoutKey = ref(0)
 const input = ref()
 const term = ref('')
 const projects = ref([])
+let autoTourTimer = null
+
+function tourStorageKey(uid) {
+  return `rdg:onboarding:v1:${uid || 'guest'}`
+}
+function markTourDone() {
+  const uid = account.userInfo?.user_id
+  if (uid) localStorage.setItem(tourStorageKey(uid), '1')
+}
+function startTour() {
+  search.value = opened.value = false
+  tourOpen.value = true
+}
+function maybeAutoStartTour() {
+  if (autoTourTimer) {
+    clearTimeout(autoTourTimer)
+    autoTourTimer = null
+  }
+  const uid = account.userInfo?.user_id
+  if (!uid || route.name === 'Login' || tourOpen.value || search.value) return
+  if (localStorage.getItem(tourStorageKey(uid)) === '1') return
+  autoTourTimer = setTimeout(() => {
+    if (account.userInfo?.user_id === uid && route.name !== 'Login' && !search.value) {
+      tourOpen.value = true
+    }
+  }, 450)
+}
 const matches = computed(() =>
   [...pages, ...projects.value].filter((p) =>
     p.title.toLowerCase().includes(term.value.trim().toLowerCase()),
@@ -48,27 +86,36 @@ async function find() {
   projects.value = []
   search.value = true
   try {
-    const { data } = await api.get('/projects')
-    projects.value = data.data.map((p) => ({
+    const [pRes, dRes] = await Promise.all([
+      api.get('/projects'),
+      api.get('/datasets').catch(() => ({ data: { data: [] } })),
+    ])
+    const pItems = (pRes.data.data || []).map((p) => ({
       title: p.name,
       path: '/projects/' + p.project_id,
       id: 'projects',
       group: '科研项目',
     }))
+    const dItems = (dRes.data.data || []).map((d) => ({
+      title: d.name,
+      path: '/datasets/' + d.dataset_id,
+      id: 'datasets',
+      group: '数据集 · 直接体检',
+    }))
+    projects.value = [...dItems, ...pItems]
   } catch {
     /* 页面导航仍可使用 */
   }
 }
 function openGuide() {
-  help.value = true
-  opened.value = false
+  startTour()
 }
 function logout() {
   account.logout()
   visit('/login')
 }
 function visit(path) {
-  search.value = help.value = opened.value = false
+  search.value = opened.value = false
   if (path) router.push(path)
 }
 function key(e) {
@@ -77,6 +124,7 @@ function key(e) {
     (e.metaKey || e.ctrlKey) &&
     e.key.toLowerCase() === 'k' &&
     active.value &&
+    !tourOpen.value &&
     !document.querySelector('.el-overlay:not([style*="display: none"])')
   ) {
     e.preventDefault()
@@ -89,10 +137,25 @@ watch(
     opened.value = false
     document.title = (details[route.name] || active.value?.title || '科研数据治理平台') + ' · 研数盾'
     window.scrollTo(0, 0)
+    maybeAutoStartTour()
   },
   { immediate: true },
 )
-watch(rail, () => window.dispatchEvent(new Event('resize')), { flush: 'post' })
+watch(
+  () => account.userInfo?.user_id,
+  (uid) => {
+    if (uid) {
+      maybeAutoStartTour()
+    } else {
+      tourOpen.value = false
+    }
+  },
+  { immediate: true },
+)
+watch(rail, () => {
+  layoutKey.value += 1
+  window.dispatchEvent(new Event('resize'))
+}, { flush: 'post' })
 const mobile = matchMedia('(max-width: 840px)')
 const narrow = ref(mobile.matches)
 function resetDrawer() {
@@ -104,6 +167,7 @@ onMounted(() => {
   window.addEventListener('keydown', key)
 })
 onUnmounted(() => {
+  if (autoTourTimer) clearTimeout(autoTourTimer)
   window.removeEventListener('keydown', key)
   mobile.removeEventListener('change', resetDrawer)
 })
@@ -129,6 +193,7 @@ onUnmounted(() => {
               :to="'/' + id"
               class="nav-link"
               :class="{ current: active?.id === id }"
+              :data-tour="'nav-' + id"
               :aria-label="name"
               :data-tip="name"
               @click="opened = false"
@@ -168,8 +233,16 @@ onUnmounted(() => {
               ><Glyph name="next" :size="14" /><b>{{ details[route.name] }}</b></template
             >
           </div>
-          <button class="lookup" aria-label="搜索页面和项目" @click="find">
-            <Glyph name="search" :size="17" /><span>搜索页面或项目</span><kbd>Ctrl K</kbd>
+          <button class="lookup" data-tour="topbar-search" aria-label="搜索数据集或项目" @click="find">
+            <Glyph name="search" :size="17" /><span>搜索数据集或项目</span><kbd>Ctrl K</kbd>
+          </button>
+          <button
+            class="tool"
+            title="开始新手引导"
+            aria-label="开始新手引导"
+            @click="openGuide"
+          >
+            <Glyph name="help" :size="20" />
           </button>
           <router-link class="tool" to="/audit" title="最近操作记录" aria-label="最近操作记录"
             ><Glyph name="audit" :size="21"
@@ -217,25 +290,14 @@ onUnmounted(() => {
           <p v-if="!matches.length">没有匹配的页面或项目</p>
         </div>
       </el-dialog>
-      <el-dialog v-model="help" title="使用指南" width="500">
-        <div class="options">
-          <button
-            v-for="[id, label] in [
-              ['projects', '创建项目，在项目详情里邀请成员'],
-              ['datasets', '选择数据集，配置规则并导入 CSV'],
-              ['quality', '查看质检分数和异常样本'],
-              ['versions', '修复异常后发布版本'],
-              ['experiments', '关联已发布的版本，记录实验指标'],
-              ['lineage', '追踪数据变更影响的实验'],
-              ['reviews', '分派历史输入复核，核验复跑结果'],
-            ]"
-            :key="id"
-            @click="visit('/' + id)"
-          >
-            <Glyph :name="id" />{{ label }}<small>→</small>
-          </button>
-        </div>
-      </el-dialog>
+      <OnboardingTour
+        v-model:tour-open="tourOpen"
+        :user-info="account.userInfo"
+        :layout-key="layoutKey"
+        @complete-tour="markTourDone"
+        @navigate="visit"
+        @ensure-sidebar="(v) => (opened = v)"
+      />
     </div>
   </el-config-provider>
 </template>

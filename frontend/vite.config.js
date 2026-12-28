@@ -28,6 +28,7 @@ const resolveVendorChunk = (id) => {
 }
 
 export default defineConfig({
+  base: process.env.VITE_BASE || '/',
   plugins: [vue()],
   server: {
     port: 5173,

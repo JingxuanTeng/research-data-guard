@@ -9,6 +9,7 @@
             <el-option label="version（版本）" value="version" />
             <el-option label="experiment（实验）" value="experiment" />
             <el-option label="issue（异常）" value="issue" />
+            <el-option label="vector_asset（非结构化样本）" value="vector_asset" />
           </el-select>
           <el-input v-model.number="entityId" placeholder="对象ID" clearable style="width:120px" @keyup.enter="fetchLogs" />
           <el-select v-model="limit" style="width:110px" @change="fetchLogs">
@@ -56,8 +57,9 @@ const entityId = ref(null)
 const limit = ref(50)
 
 const actionType = (action) => {
-  if (['create', 'publish'].includes(action)) return 'success'
+  if (['create', 'publish', 'repair', 'upload_image', 'upload_text'].includes(action)) return 'success'
   if (['archive', 'waive'].includes(action)) return 'warning'
+  if (action === 'delete') return 'danger'
   return 'info'
 }
 

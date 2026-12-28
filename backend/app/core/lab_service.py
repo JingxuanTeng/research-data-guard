@@ -20,13 +20,14 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from statistics import median
 from typing import Any
 
 import pymysql
 from fastapi import HTTPException
 from sqlalchemy import text
 
-from app.core import lab_db
+from app.core import lab_cities, lab_db
 from app.core.config import settings
 from app.core.database import SessionLocal, readonly_engine
 from app.core.lab_db import (
@@ -102,10 +103,6 @@ VIEW_SEED: dict[int, tuple[str, str, str]] = {
     2: ("L-002", "缺陷检测集·视图副本", "种子描述：更新视图等价于更新基表"),
     3: ("L-003", "语义分割集·视图副本", "种子描述：一键复原回到本行文本"),
 }
-HASH_SEED: list[tuple[int, str, str]] = [
-    (1, "K1", "seed-A"), (2, "K2", "seed-B"), (3, "K3", "seed-C"),
-    (4, "K4", "seed-D"), (5, "K5", "seed-E"),
-]
 REF_PARENT_SEED: list[tuple[int, str]] = [(1, "L-001"), (2, "L-002"), (3, "L-003")]
 REF_CHILD_SEED: list[tuple[int, int]] = [(1, 1), (2, 2)]
 ACL_SEED: list[tuple[int, str, str]] = [
@@ -166,12 +163,39 @@ CASE_META: dict[str, dict] = {
 
 # 过程/函数安全调用白名单（只读；仅限 3 函数 + 2 只读对比过程）
 ROUTINE_WHITELIST: dict[str, dict] = {
-    "fn_quality_score": {"kind": "function", "params": ["p_version_id"], "expect": "fn_quality_score(V1.2 ID) = 80.00"},
-    "fn_issue_rate": {"kind": "function", "params": ["p_version_id"], "expect": "fn_issue_rate(V1.2 ID) = 20.00"},
-    "fn_version_root": {"kind": "function", "params": ["p_version_id"], "expect": "fn_version_root(V1.2 ID) = 1"},
+    "fn_quality_score": {"kind": "function", "params": ["p_version_id"], "expect": "fn_quality_score({draft_vid}) = 80.00"},
+    "fn_issue_rate": {"kind": "function", "params": ["p_version_id"], "expect": "fn_issue_rate({draft_vid}) = 20.00"},
+    "fn_version_root": {"kind": "function", "params": ["p_version_id"], "expect": "fn_version_root({draft_vid}) = 1"},
     "sp_version_diff": {"kind": "procedure", "params": ["p_a_version_id", "p_b_version_id"], "expect": "sp_version_diff(1,2) → 1 行 changed/S003"},
     "sp_compare_experiment": {"kind": "procedure", "params": ["p_exp_a_id", "p_exp_b_id"], "expect": "sp_compare_experiment(1,2) → 6 行"},
 }
+
+
+def _format_routine_expect(name: str, draft_vid: int | None) -> str:
+    wl = ROUTINE_WHITELIST.get(name)
+    if not wl:
+        return ""
+    tmpl = wl["expect"]
+    return tmpl.format(draft_vid=draft_vid if draft_vid is not None else "V1.2") if "{draft_vid}" in tmpl else tmpl
+
+
+def _resolve_draft_version_id(cur: Any) -> int | None:
+    """动态解析演示草稿版本 V1.2 的 version_id（兼容全新建库自增 ID 非 17 的场景）。"""
+    cur.execute(
+        "SELECT version_id FROM dataset_version "
+        " WHERE dataset_id = 1 AND version_no = 'V1.2' AND status = 'draft' "
+        " ORDER BY version_id LIMIT 1"
+    )
+    row = cur.fetchone()
+    if row:
+        return int(row["version_id"])
+    cur.execute(
+        "SELECT version_id FROM dataset_version "
+        " WHERE dataset_id = 1 AND status = 'draft' "
+        " ORDER BY version_id LIMIT 1"
+    )
+    row = cur.fetchone()
+    return int(row["version_id"]) if row else None
 WRITE_ROUTINES: frozenset[str] = frozenset({
     "sp_publish_version", "sp_create_version_from_batch", "sp_run_quality_check",
     "sp_restore_version", "sp_archive_audit", "sp_archive_audit_job",
@@ -257,7 +281,7 @@ LAB_CATALOG: list[dict] = [
      "snippet": "CREATE INDEX idx_issue_dashboard ON quality_issue (version_id, status, severity)",
      "expect_errno": 0, "expect_msg": "复合索引共 21 个；显式 idx_* 18 个", "note": "列序见 information_schema.STATISTICS"},
     {"tab": "b", "id": "b_hash_idx", "title": "HASH 索引（MEMORY 表）", "sql_file": "15_lab_center.sql",
-     "snippet": "CREATE TABLE lab_hash_demo (\n  id INT UNSIGNED NOT NULL AUTO_INCREMENT,\n  bucket_key VARCHAR(32) NOT NULL,\n  payload VARCHAR(128) NULL,\n  PRIMARY KEY (id) USING BTREE,\n  KEY idx_lab_hash_key (bucket_key) USING HASH\n) ENGINE=MEMORY;",
+     "snippet": lab_cities.DDL + ";",
      "expect_errno": 0, "expect_msg": "index_type='HASH'（全库恰 1 条）；SHOW INDEX.Index_type=HASH", "note": "MySQL 仅 MEMORY/NDB 支持显式 HASH；只支持等值查询"},
     {"tab": "c", "id": "c_pk_dup", "title": "实体完整性·主键重复", "sql_file": "15_lab_center.sql",
      "snippet": "INSERT INTO lab_ref_parent (pid, name) VALUES (1, 'dup-pk')",
@@ -394,44 +418,41 @@ class LabOpError(Exception):
 # ============================================================
 # 2. 总览 / 基线 / 对象计数 / 能力
 # ============================================================
-def _demo_draft(cur: Any) -> dict | None:
-    cur.execute(
-        "SELECT version_id, version_no, status FROM dataset_version "
-        "WHERE dataset_id = 1 AND version_no = 'V1.2' AND status = 'draft'"
-    )
-    return cur.fetchone()
-
-
 def _fetch_baseline(cur: Any) -> dict:
     cur.execute(
         "SELECT (SELECT COUNT(*) FROM dataset) AS dataset_cnt, "
         "       (SELECT COUNT(*) FROM dataset_version) AS version_cnt, "
         "       (SELECT GROUP_CONCAT(CONCAT(version_id, ':', version_no, ':', status) ORDER BY version_id) FROM dataset_version) AS version_rows, "
+        "       (SELECT GROUP_CONCAT(CONCAT(version_no, ':', status) ORDER BY version_id) FROM dataset_version) AS version_no_status, "
         "       (SELECT COUNT(*) FROM quality_rule) AS rule_cnt, "
         "       (SELECT COUNT(*) FROM sample_record) AS sample_cnt, "
         "       (SELECT COUNT(*) FROM quality_issue WHERE status = 'open') AS open_cnt, "
         "       (SELECT COUNT(*) FROM sys_user) AS user_cnt"
     )
     r = cur.fetchone()
+    draft_id = _resolve_draft_version_id(cur)
 
     def _v(x: Any) -> int:
         return int(x or 0)
 
     v_rows = r["version_rows"] or ""
-    draft = _demo_draft(cur)
-    expected_versions = {"1:V1.0:released", "2:V1.1:released"}
-    if draft:
-        expected_versions.add(f"{draft['version_id']}:V1.2:draft")
+    v_no_status = r.get("version_no_status") or ""
+    version_ok = (
+        _v(r["version_cnt"]) == 3
+        and v_no_status == "V1.0:released,V1.1:released,V1.2:draft"
+        and draft_id is not None
+        and v_rows.startswith("1:V1.0:released,2:V1.1:released,")
+    )
+    expected_versions = f"3 (1:V1.0:released, 2:V1.1:released, {draft_id or 'V1.2'}:V1.2:draft)"
     items = [
         {"key": "dataset", "label": "数据集", "expected": "1", "actual": str(_v(r["dataset_cnt"])), "ok": _v(r["dataset_cnt"]) == 1},
-        {"key": "dataset_version", "label": "数据版本(含 id/状态)", "expected": "3 (1:V1.0:released, 2:V1.1:released, V1.2:draft)", "actual": v_rows,
-         "ok": _v(r["version_cnt"]) == 3 and set(v_rows.split(",")) == expected_versions},
+        {"key": "dataset_version", "label": "数据版本(含 id/状态)", "expected": expected_versions, "actual": v_rows, "ok": version_ok},
         {"key": "quality_rule", "label": "质检规则", "expected": "9", "actual": str(_v(r["rule_cnt"])), "ok": _v(r["rule_cnt"]) == 9},
         {"key": "sample_record", "label": "样本记录", "expected": "15", "actual": str(_v(r["sample_cnt"])), "ok": _v(r["sample_cnt"]) == 15},
         {"key": "open_issue", "label": "未解决异常", "expected": "1", "actual": str(_v(r["open_cnt"])), "ok": _v(r["open_cnt"]) == 1},
         {"key": "sys_user", "label": "系统用户", "expected": "3", "actual": str(_v(r["user_cnt"])), "ok": _v(r["user_cnt"]) == 3},
     ]
-    return {"all_ok": all(i["ok"] for i in items), "items": items}
+    return {"all_ok": all(i["ok"] for i in items), "draft_version_id": draft_id, "items": items}
 
 
 def _fetch_object_counts(cur: Any) -> dict:
@@ -507,6 +528,7 @@ def get_overview(user: Any) -> dict:
     return {
         "object_counts": counts,
         "baseline": baseline,
+        "draft_version_id": baseline.get("draft_version_id"),
         "capabilities": caps,
         "is_admin": user.role == "admin",
         "my_role": user.role,
@@ -517,7 +539,21 @@ def get_overview(user: Any) -> dict:
 
 def get_catalog(tab: str | None = None) -> dict:
     t0 = time.perf_counter()
-    items = [i for i in LAB_CATALOG if (not tab or i["tab"] == tab)]
+    draft_vid: int | None = None
+    if not tab or tab == "d":
+        try:
+            with app_conn() as conn:
+                draft_vid = _resolve_draft_version_id(conn.cursor())
+        except Exception:  # noqa: BLE001
+            draft_vid = None
+    items = []
+    for raw in LAB_CATALOG:
+        if tab and raw["tab"] != tab:
+            continue
+        item = dict(raw)
+        if item["id"] == "d_fn_quality_score" and draft_vid is not None:
+            item["snippet"] = f"SELECT fn_quality_score({draft_vid}) AS result"
+        items.append(item)
     return {"total": len(items), "items": items, "duration_ms": _duration_ms(t0)}
 
 
@@ -605,33 +641,47 @@ def demo_query_view() -> dict:
     }
 
 
-def demo_update_view(row_id: int, description: str, db: Any, operator_id: int) -> dict:
+def demo_update_view(row_id: int, description: str, db: Any, operator_id: int, *, preview: bool = False) -> dict:
     t0 = time.perf_counter()
     desc = (description or "").strip()
     if not (1 <= len(desc) <= 200):
         raise HTTPException(status_code=400, detail="description 不能为空且长度需在 1~200 字符之间")
     with app_conn() as conn:
         cur = conn.cursor()
-        cur.execute("SELECT id, description FROM lab_view_dataset WHERE id = %s", (row_id,))
+        restored = None
+        if preview:
+            cur.execute("SELECT ENGINE AS engine FROM information_schema.TABLES "
+                        "WHERE table_schema = DATABASE() AND table_name = 'lab_view_dataset'")
+            if (cur.fetchone() or {}).get("engine") != "InnoDB":
+                raise HTTPException(status_code=409, detail="预演需要可回滚的 InnoDB 实验表")
+        cur.execute("SELECT id, description FROM lab_view_dataset WHERE id = %s FOR UPDATE", (row_id,))
         old = cur.fetchone()
         if not old:
             raise HTTPException(status_code=404, detail=f"演示行不存在（id={row_id}）")
         cur.execute("UPDATE v_lab_dataset_basic SET description = %s WHERE id = %s", (desc, row_id))
         affected = int(cur.rowcount)
-        conn.commit()
+        if not preview:
+            conn.commit()
         cur.execute("SELECT id, dataset_code, name, description FROM v_lab_dataset_basic WHERE id = %s", (row_id,))
         view_row = cur.fetchone()
         cur.execute("SELECT id, dataset_code, name, description FROM lab_view_dataset WHERE id = %s", (row_id,))
         base_row = cur.fetchone()
+        if preview:
+            conn.rollback()
+            cur.execute("SELECT description FROM lab_view_dataset WHERE id = %s", (row_id,))
+            restored = cur.fetchone()
     synced = bool(view_row and base_row and view_row["description"] == base_row["description"])
     changed = affected > 0
-    audit_safe(db, operator_id, "lab", row_id, "lab_view_update", {
-        "id": row_id, "op": "update_view", "affected_rows": affected, "synced": synced, "desc_len": len(desc),
-    })
+    if not preview:
+        audit_safe(db, operator_id, "lab", row_id, "lab_view_update", {
+            "id": row_id, "op": "update_view", "affected_rows": affected, "synced": synced, "desc_len": len(desc),
+        })
     return {
         "sql": "UPDATE v_lab_dataset_basic SET description = %s WHERE id = %s",
         "affected_rows": affected,
         "changed": changed,
+        "rolled_back": preview,
+        "restored": bool(restored and restored["description"] == old["description"]) if preview else None,
         "id": row_id,
         "description": desc,
         "old_description": old["description"],
@@ -762,7 +812,41 @@ def _explain(cur: Any, sql: str) -> dict:
     return _jsonable(cur.fetchall())
 
 
-def hash_evidence() -> dict:
+INDEX_ROUNDS = 20
+
+
+def _compare_index_plans(cur: Any, sqls: list[str]) -> tuple[list[dict], dict | None]:
+    """两组 SQL 各预热一次，交替先后顺序，核对每次返回的是同一条城市记录。"""
+    plans = []
+    for sql in sqls:
+        plans.append({"sql": sql, "plan": _explain(cur, sql)[0], "samples": []})
+    reference = None
+    for n in range(INDEX_ROUNDS + 1):
+        for item in (plans if n % 2 == 0 else reversed(plans)):
+            start = time.perf_counter_ns()
+            cur.execute(item["sql"])
+            rows = cur.fetchall()
+            elapsed = time.perf_counter_ns() - start
+            if reference is None:
+                reference = rows
+            if rows != reference:
+                raise HTTPException(409, "采样期间数据发生变化，请重新测量")
+            if n:
+                item["samples"].append(elapsed)
+            item["matches"] = len(rows)
+    for item in plans:
+        item["median_ms"] = round(median(item.pop("samples")) / 1_000_000, 4)
+    return plans, _jsonable(reference[0]) if reference and len(reference) == 1 else None
+
+
+def hash_evidence(city_id: int = lab_cities.DEFAULT_CITY) -> dict:
+    if city_id not in lab_cities.CITY_NAMES:
+        raise HTTPException(400, "请选择列表中的城市")
+    with lab_cities.LOCK:
+        return _hash_evidence(city_id)
+
+
+def _hash_evidence(city_id: int) -> dict:
     t0 = time.perf_counter()
     with app_conn() as conn:
         cur = conn.cursor()
@@ -793,20 +877,22 @@ def hash_evidence() -> dict:
         show_index = [
             {str(k).lower(): _jsonable(v) for k, v in r.items()} for r in cur.fetchall()
         ]
-        try:
-            explain_plain = _explain(cur, "SELECT * FROM lab_hash_demo WHERE bucket_key = 'K3'")
-            explain_forced = _explain(cur, "SELECT * FROM lab_hash_demo FORCE INDEX (idx_lab_hash_key) WHERE bucket_key = 'K3'")
-        except pymysql.err.MySQLError as exc:
-            raise HTTPException(status_code=503, detail=f"表 lab_hash_demo 不存在，请先执行 15_lab_center.sql（{redact(str(exc))[:80]}）") from exc
+        plain, scan, forced = [
+            cur.mogrify(f"SELECT * FROM lab_hash_demo{hint} WHERE bucket_key = %s", (city_id,))
+            for hint in ("", " IGNORE INDEX (idx_lab_hash_key)", " FORCE INDEX (idx_lab_hash_key)")
+        ]
+        explain_plain = _explain(cur, plain)
+        benchmark, hit = _compare_index_plans(cur, [scan, forced])
+        ready = (row_cnt == lab_cities.ROW_COUNT and hit is not None and hit["bucket_key"] == city_id
+                 and "population" in hit)
         # BTREE 对照
         cur.execute(
             "SELECT index_name AS idx, index_type AS it FROM information_schema.STATISTICS "
             " WHERE table_schema = DATABASE() AND table_name = 'quality_issue' AND index_name = 'idx_issue_dashboard' LIMIT 1"
         )
         btree_row = cur.fetchone()
-        draft = _demo_draft(cur)
-        draft_id = int(draft["version_id"]) if draft else 0
-        btree_sql = f"SELECT * FROM quality_issue WHERE version_id = {draft_id} AND status = 'open' AND severity = 'medium'"
+        draft_vid = _resolve_draft_version_id(cur) or 1
+        btree_sql = f"SELECT * FROM quality_issue WHERE version_id = {draft_vid} AND status = 'open' AND severity = 'medium'"
         explain_btree = _explain(cur, btree_sql)
 
     indexes = list(grouped.values())
@@ -819,8 +905,14 @@ def hash_evidence() -> dict:
         "indexes": indexes,
         "hash_index_count": hash_count,
         "show_index": show_index,
-        "explain": {"sql": "EXPLAIN SELECT * FROM lab_hash_demo WHERE bucket_key = 'K3'", "rows": explain_plain},
-        "explain_forced": {"sql": "EXPLAIN SELECT * FROM lab_hash_demo FORCE INDEX (idx_lab_hash_key) WHERE bucket_key = 'K3'", "rows": explain_forced},
+        "explain": {"sql": f"EXPLAIN {plain}", "rows": explain_plain},
+        "benchmark": benchmark,
+        "rounds": INDEX_ROUNDS,
+        "expected_rows": lab_cities.ROW_COUNT,
+        "ready": ready,
+        "cities": [{"id": k, "name": v} for k, v in lab_cities.CITY_NAMES.items()],
+        "city": {"name": lab_cities.CITY_NAMES[city_id], **hit} if ready else None,
+        "explain_forced": {"sql": f"EXPLAIN {forced}", "rows": [benchmark[1]["plan"]]},
         "btree_contrast": {
             "table": "quality_issue",
             "index_name": "idx_issue_dashboard",
@@ -830,27 +922,17 @@ def hash_evidence() -> dict:
         "note": "EXPLAIN 无 index_type 列（MySQL 8）；HASH 证据取自 information_schema.STATISTICS.index_type 与 SHOW INDEX.Index_type",
         "duration_ms": _duration_ms(t0),
     }
-    if row_cnt == 0:
-        out["hint"] = "请点『重建 HASH 演示数据』（MEMORY 表重启后行清空，索引结构仍在）"
+    if not ready:
+        out["hint"] = "城市数据未就绪，请管理员点击「重建 HASH 演示数据」重新加载本地快照。"
     return out
 
 
 def reseed_hash(db: Any, operator_id: int) -> dict:
     t0 = time.perf_counter()
     try:
-        with app_conn() as conn:
-            cur = conn.cursor()
-            cur.execute("SELECT COUNT(*) AS c FROM lab_hash_demo")
-            before = int(cur.fetchone()["c"])
-            cur.execute("DELETE FROM lab_hash_demo")
-            cur.executemany(
-                "INSERT INTO lab_hash_demo (id, bucket_key, payload) VALUES (%s, %s, %s)", HASH_SEED
-            )
-            conn.commit()
-            cur.execute("SELECT COUNT(*) AS c FROM lab_hash_demo")
-            after = int(cur.fetchone()["c"])
+        before, after = lab_cities.seed()
     except pymysql.err.MySQLError as exc:
-        raise HTTPException(status_code=503, detail="表 lab_hash_demo 不存在，请先执行 15_lab_center.sql") from exc
+        raise HTTPException(503, detail="城市数据导入失败，请检查实验表与 MEMORY 容量") from exc
     audit_safe(db, operator_id, "lab", 0, "lab_index_reseed", {"rows_before": before, "rows_after": after})
     return {"rows_before": before, "rows_after": after, "duration_ms": _duration_ms(t0)}
 
@@ -974,6 +1056,14 @@ def list_routines() -> dict:
         param_map: dict[str, list[dict]] = defaultdict(list)
         for p in cur.fetchall():
             param_map[p["n"]].append({"name": p["pname"], "type": p["dtype"], "mode": p["mode"]})
+        draft_vid = _resolve_draft_version_id(cur)
+        default_args_map: dict[str, list[int]] = {
+            "fn_quality_score": [draft_vid] if draft_vid is not None else [1],
+            "fn_issue_rate": [draft_vid] if draft_vid is not None else [1],
+            "fn_version_root": [draft_vid] if draft_vid is not None else [1],
+            "sp_version_diff": [1, 2],
+            "sp_compare_experiment": [1, 2],
+        }
         functions: list[dict] = []
         procedures: list[dict] = []
         for r in rows:
@@ -992,14 +1082,15 @@ def list_routines() -> dict:
                 "last_altered": _jsonable(r["altered"]),
                 "callable": name in ROUTINE_WHITELIST,
                 "definition": definition,
-                "expect": wl["expect"] if wl else None,
+                "expect": _format_routine_expect(name, draft_vid) if wl else None,
+                "default_args": default_args_map.get(name) if wl else None,
                 "reason": None if name in ROUTINE_WHITELIST else "写/维护过程：仅展示定义，不开放调用",
             }
             (functions if kind == "function" else procedures).append(item)
-        draft = _demo_draft(cur)
     return {
-        "demo_draft_id": draft["version_id"] if draft else None,
+        "demo_draft_id": draft_vid,
         "counts": {"functions": len(functions), "procedures": len(procedures)},
+        "draft_version_id": draft_vid,
         "functions": functions,
         "procedures": procedures,
         "duration_ms": _duration_ms(t0),
@@ -1064,7 +1155,7 @@ def run_routine(name: str, args: list[int], db: Any, operator_id: int) -> dict:
         "rows": rows_j,
         "row_count": len(rows_j),
         "extra_result_sets": extra,
-        "expect_note": wl["expect"],
+        "expect_note": _format_routine_expect(name, args[0] if len(args) == 1 else None),
         "duration_ms": _duration_ms(t0),
     }
 
@@ -1172,22 +1263,25 @@ def run_trigger_demo(version_id: int, db: Any, operator_id: int) -> dict:
         cur.execute("SELECT version_no FROM dataset_version WHERE version_id = %s", (version_id,))
         after = cur.fetchone()["version_no"]
 
-        # 对照：同语句对演示草稿在回滚事务内允许通过
+        # 对照：同语句对 draft 版本（动态解析 V1.2）在回滚事务内允许通过
         control: dict | None = None
-        draft = _demo_draft(cur)
-        if draft:
-            draft_id = draft["version_id"]
+        draft_vid = _resolve_draft_version_id(cur)
+        draft = None
+        if draft_vid is not None:
+            cur.execute("SELECT status, version_no FROM dataset_version WHERE version_id = %s", (draft_vid,))
+            draft = cur.fetchone()
+        if draft_vid is not None and draft and draft["status"] == "draft":
             cur.execute("START TRANSACTION")
             c_errno = 0
             c_affected = 0
             try:
-                cur.execute("UPDATE dataset_version SET version_no = %s WHERE version_id = %s", ("V9.9", draft_id))
+                cur.execute("UPDATE dataset_version SET version_no = %s WHERE version_id = %s", ("V9.9", draft_vid))
                 c_affected = int(cur.rowcount)
             except pymysql.err.MySQLError as exc:
                 c_errno = int(exc.args[0])
             finally:
                 conn.rollback()
-            control = {"version_id": draft_id, "status": draft["status"], "allowed": c_errno == 0 and c_affected == 1,
+            control = {"version_id": draft_vid, "status": draft["status"], "allowed": c_errno == 0 and c_affected == 1,
                        "affected_rows": c_affected, "errno": c_errno, "version_no_after_rollback": draft["version_no"]}
     ok = errno == 1644 and after == before
     if errno == 0:
@@ -2240,10 +2334,12 @@ def _concurrency_round(mode: str, round_no: int, t0: float, ev: Any) -> dict:
                 cur.execute(select_sql)
                 row = cur.fetchone()
                 bal = int(row["balance"]) if row else -1
-                ev(f"R{round_no}-T{idx}", select_sql, f"读 balance={bal}", round_no)
+                ev(f"R{round_no}-T{idx}", select_sql, f"读到余额 {bal}", round_no)
                 time.sleep(0.15)
                 cur.execute("UPDATE lab_lock_demo SET balance = %s WHERE id = 1", (bal + 10,))
                 cur.execute("COMMIT")
+                ev(f"R{round_no}-T{idx}", "UPDATE lab_lock_demo SET balance = %s WHERE id = 1; COMMIT",
+                   f"写入 {bal + 10} 并提交", round_no)
                 with res_lock:
                     results.append({
                         "conn": f"T{idx}", "read_balance": bal, "write_balance": bal + 10,
@@ -2452,10 +2548,7 @@ def reset_demo(db: Any, operator_id: int) -> dict:
             "ON DUPLICATE KEY UPDATE holder = VALUES(holder), balance = VALUES(balance)",
             LOCK_SEED,
         )
-        cur.execute("DELETE FROM lab_hash_demo")
-        cur.executemany(
-            "INSERT INTO lab_hash_demo (id, bucket_key, payload) VALUES (%s, %s, %s)", HASH_SEED,
-        )
+        lab_cities.seed()
         conn.commit()
         tables: dict[str, int] = {}
         for t in ("lab_view_dataset", "lab_hash_demo", "lab_ref_parent", "lab_ref_child", "lab_acl_demo", "lab_lock_demo"):

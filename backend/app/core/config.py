@@ -24,6 +24,13 @@ class Settings(BaseSettings):
     LAB_SCHEDULER_POLL_SECONDS: int = 30  # 调度线程轮询间隔
     LAB_SCHEDULER_ENABLED: bool = True    # False 或 RDG_DISABLE_SCHEDULER=1 → 不启线程
 
+    # ===== 向量数据库（ChromaDB）与非结构化存储 =====
+    CHROMA_DIR: str = "uploads/chroma"    # ChromaDB 本地持久化目录（相对仓库根）
+    MEDIA_DIR: str = "uploads/media"      # 非结构化图像/文本存储目录（相对仓库根）
+    EMBEDDING_API_URL: str = ""           # 可选外部 Embedding 接口（OpenAI 兼容 /embeddings）
+    EMBEDDING_API_KEY: str = ""
+    EMBEDDING_MODEL: str = ""
+
     @property
     def cors_origins_list(self) -> List[str]:
         return [o.strip() for o in self.CORS_ORIGINS.split(",")]

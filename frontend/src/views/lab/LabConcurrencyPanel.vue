@@ -2,32 +2,31 @@
   <div class="panel">
     <el-alert v-if="errorMsg" type="error" :title="errorMsg" show-icon :closable="false" class="mb" />
 
-    <p class="lc-intro">
-      三个并发场景均只操作 8 号脚本之外的实验表 <span class="mono">lab_lock_demo</span>（id=1 初始 balance=100），
-      不触碰 <span class="mono">dataset_version</span> 等业务表；每次运行前后由后端复位为 100 / 100。
-      隔离级别：<el-tag size="small" effect="plain">{{ isolationText }}</el-tag>
-    </p>
-
-    <div class="lc-actions">
-      <el-tooltip
-        v-for="s in SCENARIOS"
-        :key="s.id"
-        :content="isAdmin ? s.desc : '需管理员'"
-        :disabled="isAdmin"
-      >
-        <span>
-          <el-button
-            :type="result && result.scenario === s.id ? 'primary' : 'default'"
-            :disabled="!isAdmin || !!busyScenario"
-            :loading="busyScenario === s.id"
-            @click="run(s.id)"
-          >{{ s.label }}</el-button>
-        </span>
-      </el-tooltip>
+    <p class="lab-note">仅操作 lab_lock_demo，运行前后复位余额为 100。隔离级别 {{ isolationText }}。</p>
+    <div class="scenarios">
+      <button v-for="s in SCENARIOS" :key="s.id" :aria-pressed="result?.scenario===s.id" :disabled="!isAdmin || !!busyScenario" @click="run(s.id)">
+        <strong>{{ s.label }}</strong><span>{{ s.desc }}</span>
+        <b>{{ !isAdmin ? '需管理员' : busyScenario===s.id ? '运行中…' : results[s.id] ? '重新运行' : '运行场景' }} →</b>
+      </button>
     </div>
-
-    <el-empty v-if="!result" description="选择上方任一场景执行（场景 1 约 1.5s、场景 2 约 1s、场景 3 约 0.5s）" :image-size="64" />
-    <template v-else>
+    <div v-if="result" class="lab-options">
+      <span>查看结果</span>
+      <button v-for="r in results" :key="r.scenario" :aria-pressed="result.scenario===r.scenario" :disabled="!!busyScenario" @click="result=r">
+        场景 {{ r.scenario }} · {{ r.pass ? '通过' : '未通过' }}
+      </button>
+    </div>
+    <template v-if="result">
+      <div role="status" class="lab-feedback" :class="{failed:!result.pass}">{{ describe(result) }}</div>
+      <div class="event-grid headings"><b>相对时间</b><b>事务 A</b><b>事务 B</b></div>
+      <div :key="result.scenario+'-'+result.duration_ms">
+        <div v-for="(e,i) in result.events" :key="i" class="event-grid event" :style="{'--delay':i*80+'ms'}">
+          <span>{{ e.t_ms }} ms</span>
+          <div :class="{second:e.conn==='B' || e.conn.endsWith('T2')}" :title="e.action">
+            <small v-if="e.round">第 {{ e.round }} 轮 · </small>{{ e.note || e.action }}
+          </div>
+        </div>
+      </div>
+      <details class="lab-more"><summary>查看 SQL、锁等待与执行明细</summary>
       <div class="lc-head">
         <span class="lc-title">{{ result.title }}</span>
         <el-tag v-if="result.pass" type="success" effect="dark">预期验证通过 ✓</el-tag>
@@ -127,10 +126,7 @@
         </el-timeline-item>
       </el-timeline>
 
-      <p class="muted lc-foot">
-        结论口径：场景 1 的 B 本次实际耗时 {{ result.results && result.results[1] ? result.results[1].duration_ms : '—' }} ms
-        （InnoDB 行锁等待 ≥ 1s）；场景 2 的 NOWAIT 立即返回 3572（ER_LOCK_NOWAIT）；场景 3 无锁轮为丢失更新 110、FOR UPDATE 轮串行化 120。
-      </p>
+      </details>
     </template>
   </div>
 </template>
@@ -139,11 +135,12 @@
 import { computed, ref } from 'vue'
 import api, { errorMessage } from '../../api'
 import { useUserStore } from '../../stores/user'
+import { useLab } from './labBook'
 
 const SCENARIOS = [
-  { id: 1, label: '场景 1 · FOR UPDATE 阻塞时序', desc: 'A 持锁 1s；B 的 FOR UPDATE 等待 ≥1000ms 后读到 110' },
-  { id: 2, label: '场景 2 · NOWAIT 立即失败（3572）', desc: 'B 用 FOR UPDATE NOWAIT 立即失败（3572）；A 提交后 B 重试成功' },
-  { id: 3, label: '场景 3 · 丢失更新 vs FOR UPDATE', desc: '无锁轮终值 110（丢失更新）；FOR UPDATE 轮串行化终值 120' },
+  { id: 1, label: '01　行锁等待', desc: 'A 持有行锁，观察 B 的更新等待了多久。' },
+  { id: 2, label: '02　立即返回', desc: '使用 NOWAIT，观察失败后重试能否成功。' },
+  { id: 3, label: '03　丢失更新', desc: '比较无锁和 FOR UPDATE 两轮的最终余额。' },
 ]
 
 const account = useUserStore()
@@ -168,15 +165,42 @@ async function run(scenario) {
   try {
     const { data } = await api.post('/lab/concurrency/run', { scenario })
     result.value = data.data
+    results.value[scenario] = data.data
+    const r = data.data
+    const sql = [...new Set(r.events.map(e => e.action.replace('（重试）','')).filter(a=>a !== 'ERROR'))].join(';\\n')
+    log(r.title,describe(r),r.pass,{sql,duration_ms:r.duration_ms})
+    return r.pass
   } catch (e) {
     errorMsg.value = errorMessage(e, '并发演示执行失败')
   } finally {
     busyScenario.value = 0
   }
 }
+const { log, play } = useLab('g')
+const results = ref({})
+function describe(r) {
+  const text = r.scenario===1 ? `事务 B 等待 ${r.waited_ms} ms，最终余额 ${r.final.balance}。` :
+    r.scenario===2 ? `首次读取错误码 ${r.first.errno}，重试${r.retry?.ok ? '成功' : '未成功'}。` :
+    `无锁时余额为 ${r.rounds[0].final}，加锁后为 ${r.rounds[1].final}。${r.pass?'加锁避免了丢失更新。':''}`
+  return (r.pass?'验证通过 · ':'未达到预期 · ') + text
+}
+defineExpose({runDemo:()=>play(SCENARIOS.map(s=>[s.label,()=>run(s.id)])),pending:busyScenario})
 </script>
 
 <style scoped>
+.scenarios{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr));gap:10px;margin-bottom:20px}
+.scenarios button{display:flex;flex-direction:column;gap:7px;text-align:left;padding:14px;border-radius:10px;border:1px solid var(--line);transition:background .2s}
+.scenarios button:hover,.scenarios button[aria-pressed=true]{background:#edf9f3;border-color:#98ceb9}
+.scenarios button span{font-size:13px;color:var(--muted);flex:1}
+.scenarios button b{font-size:13px;color:var(--green)}
+.event-grid{display:grid;grid-template-columns:minmax(64px,15%) repeat(2,minmax(0,1fr));gap:8px;font-size:13px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
+.event-grid b{text-align:center;color:var(--muted)}
+.event span{text-align:center;font-variant-numeric:tabular-nums}
+.event div{padding:10px;background:#deefe9;color:#13604e;border-radius:7px}
+.event .second{grid-column:3;background:#e9eff7;color:#34506b}
+@media(prefers-reduced-motion:no-preference){.event div{animation:show-event .25s var(--delay) backwards}}
+@keyframes show-event{from{opacity:0;transform:translateY(6px)}}
+
 .mb { margin-bottom: 12px; }
 .mono { font-family: ui-monospace, SFMono-Regular, Consolas, 'Courier New', monospace; }
 .lc-intro { font-size: 13px; color: var(--muted); margin: 0 0 12px; line-height: 1.7; }
@@ -185,7 +209,7 @@ async function run(scenario) {
 .lc-title { font-weight: 700; font-size: 15px; }
 .lc-note { font-size: 12px; color: var(--muted); margin: 0 0 10px; }
 .lc-wait {
-  position: relative; height: 30px; border-radius: 8px; background: #eef4f1;
+  position: relative; min-height: 30px; border-radius: 8px; background: #eef4f1;
   border: 1px solid var(--line); overflow: hidden; margin-bottom: 12px;
 }
 .lc-wait-fill { position: absolute; left: 0; top: 0; bottom: 0; background: #b9e3d4; }

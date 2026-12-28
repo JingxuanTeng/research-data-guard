@@ -261,19 +261,37 @@ const renderChart = () => {
   if (chart) chart.dispose()
   chart = echarts.init(chartRef.value)
 
-  const nodes = [...new Map(result.value.nodes.map(n => [`${n.node_type}_${n.node_id}`, n])).values()].map(n => ({
-    id: `${n.node_type}_${n.node_id}`,
-    name: n.label,
-    symbolSize: n.depth === 0 ? 60 : 40,
-    itemStyle: {
-      color: n.sample_state === 'same' ? '#dd8029' : n.node_type === 'version' ? '#4d79cc' : '#20997f'
-    },
-  }))
+  // 多版本实验（experiment_version M:N）可能在节点列表中出现多次，按 id 去重避免 ECharts 节点冲突
+  const nodeMap = new Map()
+  for (const n of result.value.nodes) {
+    const id = `${n.node_type}_${n.node_id}`
+    const prev = nodeMap.get(id)
+    const isSame = n.sample_state === 'same'
+    if (!prev || isSame) {
+      nodeMap.set(id, {
+        id,
+        name: n.label,
+        symbolSize: n.depth === 0 ? 60 : 40,
+        itemStyle: {
+          color: isSame ? '#dd8029' : n.node_type === 'version' ? '#4d79cc' : '#20997f',
+        },
+      })
+    }
+  }
+  const nodes = Array.from(nodeMap.values())
 
-  const edges = result.value.nodes.filter(n => n.parent_id != null).map(n => ({
-    source: `version_${n.parent_id}`,
-    target: `${n.node_type}_${n.node_id}`,
-  }))
+  const edgeSet = new Set()
+  const edges = []
+  for (const n of result.value.nodes) {
+    if (n.parent_id == null) continue
+    const source = `version_${n.parent_id}`
+    const target = `${n.node_type}_${n.node_id}`
+    const key = `${source}->${target}`
+    if (!edgeSet.has(key)) {
+      edgeSet.add(key)
+      edges.push({ source, target })
+    }
+  }
 
   chart.setOption({
     title: { text: '异常影响追踪图', left: 'center' },

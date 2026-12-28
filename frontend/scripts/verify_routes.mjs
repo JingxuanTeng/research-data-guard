@@ -1,9 +1,7 @@
 // 导航路由自证脚本：用真实 router 实例（vue-router resolve）校验
-// App.vue 侧边栏 12 项主导航 + 全部保留旧路由都不命中兜底 /:pathMatch(.*)*。
+// App.vue 侧边栏 5 项主导航 + 全部保留旧路由都不命中兜底 /:pathMatch(.*)*。
 //
 // 运行：cd frontend && node scripts/verify_routes.mjs
-// 实现：用 Vite 的 ssrLoadModule 加载 src/router/index.js（Node 无 window →
-//       router 自动退回 createMemoryHistory，不启动真实服务、不写文件）。
 import { pages, activePage } from '../src/router/navigation.js'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
@@ -14,7 +12,6 @@ const root = resolve(here, '..')
 
 const menuPaths = pages.map((p) => p.path)
 
-// 2) 加载真实 router 模块并 resolve
 const server = await createServer({
   root,
   logLevel: 'silent',
@@ -26,16 +23,23 @@ try {
   const mod = await server.ssrLoadModule('/src/router/index.js')
   const router = mod.default
 
-  const OLD_ROUTES = [
+  const EXTRA_ROUTES = [
+    '/datasets/1',
     '/projects/1',
     '/projects/1/permissions',
+    '/datasets',
     '/datasets/1/import',
     '/datasets/1/versions',
     '/datasets/1/batches',
     '/quality',
+    '/versions',
     '/versions/1/issues',
     '/versions/1/publish',
+    '/experiments',
     '/experiments/compare',
+    '/lineage',
+    '/dashboard',
+    '/system',
     '/audit',
     '/login',
   ]
@@ -50,12 +54,12 @@ try {
     return !isCatchAll && !!first
   }
 
-  console.log('== 12 项主导航（来源 navigation.js）==')
+  console.log('== 5 项主导航（来源 navigation.js）==')
   let ok = true
   for (const p of menuPaths) ok = check('menu', p) && ok
 
-  console.log('== 保留旧路由 ==')
-  for (const p of OLD_ROUTES) ok = check('old', p) && ok
+  console.log('== 数据工作区与保留旧路由 ==')
+  for (const p of EXTRA_ROUTES) ok = check('old', p) && ok
 
   console.log('== 兜底对照 ==')
   const unknown = router.resolve('/no-such-page')
@@ -76,25 +80,28 @@ try {
 
   const evalActiveMenu = ({ path }) => activePage(path)?.path
   const HIGHLIGHT_CASES = [
-    ['/dashboard', '/dashboard'],
     ['/projects', '/projects'],
     ['/projects/1', '/projects'],
     ['/projects/1/permissions', '/projects'],
-    ['/datasets', '/datasets'],
-    ['/datasets/1/import', '/datasets'],
-    ['/datasets/1/versions', '/datasets'],
-    ['/datasets/1/batches', '/datasets'],
-    ['/quality', '/quality'],
-    ['/versions', '/versions'],
-    ['/versions/17/issues', '/versions'],
-    ['/versions/1/publish', '/versions'],
-    ['/experiments', '/experiments'],
-    ['/experiments/compare', '/experiments'],
-    ['/lineage', '/lineage'],
+    ['/datasets', '/projects'],
+    ['/datasets/1', '/projects'],
+    ['/datasets/1/import', '/projects'],
+    ['/datasets/1/versions', '/projects'],
+    ['/datasets/1/batches', '/projects'],
+    ['/quality', '/projects'],
+    ['/versions', '/projects'],
+    ['/versions/17/issues', '/projects'],
+    ['/versions/1/publish', '/projects'],
+    ['/experiments', '/projects'],
+    ['/experiments/compare', '/projects'],
+    ['/lineage', '/projects'],
+    ['/reviews', '/reviews'],
     ['/ai', '/ai'],
-    ['/system', '/system'],
     ['/lab', '/lab'],
-    ['/audit', '/audit'],
+    ['/platform', '/platform'],
+    ['/dashboard', '/platform'],
+    ['/system', '/platform'],
+    ['/audit', '/platform'],
   ]
   console.log('== activeMenu 高亮归并（求值自 navigation.js）==')
   let hlOk = true
@@ -104,7 +111,7 @@ try {
     if (!pass) hlOk = false
     console.log(`  ${path.padEnd(32)} → ${String(got).padEnd(12)} ${pass ? 'OK' : `FAIL(expected ${expected})`}`)
   }
-  const pass = ok && hlOk && menuCount === 12 && catchAllHits === 0 && unknownFirst?.path === '/:pathMatch(.*)*'
+  const pass = ok && hlOk && menuCount === 5 && catchAllHits === 0 && unknownFirst?.path === '/:pathMatch(.*)*'
   console.log(pass ? '\nROUTE_CHECK: PASS' : '\nROUTE_CHECK: FAIL', '| activeMenu:', hlOk ? 'PASS' : 'FAIL')
   exitCode = pass ? 0 : 1
 } finally {
