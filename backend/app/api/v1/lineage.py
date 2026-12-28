@@ -52,11 +52,16 @@ def impact_trace(
                         WHEN (BINARY s.label <=> BINARY src.label)
                          AND (BINARY s.image_path <=> BINARY src.image_path)
                          AND (s.bbox_json <=> src.bbox_json)
+                         AND (s.numeric_value <=> src.numeric_value)
                          AND s.is_valid = src.is_valid THEN 'same'
                         ELSE 'changed' END AS sample_state
               FROM tree t
               LEFT JOIN sample_record s ON s.version_id = t.version_id AND s.sample_no = :sn
               LEFT JOIN sample_record src ON src.version_id = :vid AND src.sample_no = :sn
+        ), exp_links AS (
+            SELECT experiment_id, version_id FROM experiment_version
+            UNION
+            SELECT experiment_id, version_id FROM experiment
         )
         SELECT 'version' AS node_type, version_id AS node_id, depth, path, parent_id,
                CONCAT(version_no, ' (', status, ')') AS label, sample_state
@@ -64,7 +69,9 @@ def impact_trace(
         UNION ALL
         SELECT 'experiment', e.experiment_id, t.depth + 1, CONCAT(t.path, ' > ', e.name),
                t.version_id, e.name, t.sample_state
-          FROM snapshots t JOIN experiment e ON e.version_id = t.version_id
+          FROM snapshots t
+          JOIN exp_links ev ON ev.version_id = t.version_id
+          JOIN experiment e ON e.experiment_id = ev.experiment_id
           JOIN dataset d ON d.dataset_id = :ds AND e.project_id = d.project_id
         ORDER BY depth, node_type DESC, node_id
     """)

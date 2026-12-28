@@ -1,32 +1,42 @@
 export const groups = [
   [
-    '工作空间',
+    '核心工作区',
     [
-      ['dashboard', '工作台'],
-      ['projects', '项目管理'],
-      ['datasets', '数据资产'],
+      ['projects', '项目与数据'],
+      ['ai', 'AI 助手'],
     ],
   ],
   [
-    '治理与分析',
+    '平台与实验',
     [
-      ['quality', '质量治理'],
-      ['versions', '版本管理'],
-      ['experiments', '实验管理'],
-      ['lineage', '数据血缘'],
-      ['ai', 'AI 智能助手'],
-    ],
-  ],
-  [
-    '平台',
-    [
-      ['system', '系统管理'],
       ['lab', '实验中心'],
-      ['audit', '审计日志'],
+      ['platform', '平台管理'],
     ],
   ],
 ]
+
 export const pages = groups.flatMap(([group, links]) =>
   links.map(([id, title]) => ({ group, title, id, path: '/' + id })),
 )
-export const activePage = (path) => pages.find((p) => path.split('/')[1] === p.id)
+
+/** 将主路由及所有保留旧路由归并到 4 项精简主导航的对应项 */
+const ROUTE_TO_NAV = {
+  projects: 'projects',
+  datasets: 'projects',
+  quality: 'projects',
+  versions: 'projects',
+  experiments: 'projects',
+  lineage: 'projects',
+  ai: 'ai',
+  lab: 'lab',
+  platform: 'platform',
+  system: 'platform',
+  audit: 'platform',
+  dashboard: 'platform',
+}
+
+export const activePage = (path) => {
+  const seg = (path || '').split('/')[1]
+  const navId = ROUTE_TO_NAV[seg] || seg
+  return pages.find((p) => p.id === navId)
+}

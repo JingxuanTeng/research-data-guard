@@ -182,7 +182,7 @@
             </el-button>
           </span>
         </el-tooltip>
-        <span class="muted">对照：同语句对 draft 版本（id=17）在回滚事务内允许通过</span>
+        <span class="muted">对照：同语句对 draft 版本（{{ draftVersionId ? `id=${draftVersionId}` : 'V1.2' }}）在回滚事务内允许通过</span>
       </div>
       <template v-if="demoResult">
         <div class="rt-err-box" :class="demoResult.ok ? 'is-ok' : 'is-bad'">
@@ -220,11 +220,8 @@ import api, { errorMessage } from '../../api'
 import { useUserStore } from '../../stores/user'
 import Glyph from '../../components/Glyph.vue'
 
-// 各白名单例程的演示默认参数（与 PRD 验收基线一致）
-const DEFAULT_ARGS = {
-  fn_quality_score: [17],
-  fn_issue_rate: [17],
-  fn_version_root: [17],
+// 后端未提供 default_args 时的静态兜底参数
+const FALLBACK_ARGS = {
   sp_version_diff: [1, 2],
   sp_compare_experiment: [1, 2],
 }
@@ -233,6 +230,7 @@ const account = useUserStore()
 const isAdmin = computed(() => account.userInfo?.role === 'admin' && account.userInfo?.user_id != null)
 
 const routines = ref({ counts: { functions: 0, procedures: 0 }, functions: [], procedures: [] })
+const draftVersionId = ref(null)
 const triggers = ref({ total: 0, by_table: [], items: [] })
 const argsMap = ref({})
 const busy = ref('')
@@ -245,13 +243,17 @@ const demoVersion = ref(1)
 const openTables = ref([])
 const errorMsg = ref('')
 
-/** 为每个例程初始化参数输入框默认值（不依赖后端返回顺序） */
-function initArgs(functions, procedures) {
+/** 为每个例程初始化参数输入框默认值（优先采用后端动态解析的 default_args） */
+function initArgs(functions, procedures, draftId) {
   const map = {}
   for (const item of [...functions, ...procedures]) {
     const n = (item.params || []).length
-    if (DEFAULT_ARGS[item.name] && DEFAULT_ARGS[item.name].length === n) {
-      map[item.name] = [...DEFAULT_ARGS[item.name]]
+    if (Array.isArray(item.default_args) && item.default_args.length === n) {
+      map[item.name] = [...item.default_args]
+    } else if (FALLBACK_ARGS[item.name] && FALLBACK_ARGS[item.name].length === n) {
+      map[item.name] = [...FALLBACK_ARGS[item.name]]
+    } else if (n === 1 && draftId != null) {
+      map[item.name] = [draftId]
     } else {
       map[item.name] = Array.from({ length: n }, () => 0)
     }
@@ -273,7 +275,8 @@ async function loadAll() {
       api.get('/lab/triggers'),
     ])
     const rt = rtRes.data.data
-    initArgs(rt.functions || [], rt.procedures || [])
+    draftVersionId.value = rt.draft_version_id ?? null
+    initArgs(rt.functions || [], rt.procedures || [], draftVersionId.value)
     routines.value = rt
     triggers.value = trRes.data.data
     if (!openTables.value.length && triggers.value.by_table.length) {

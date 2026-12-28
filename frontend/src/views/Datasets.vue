@@ -12,9 +12,9 @@
         </header>
         <p>{{ d.description || '暂无描述' }}</p>
         <footer>
-          <router-link class="action" :to="'/datasets/'+d.dataset_id+'/import'"><Glyph name="upload" :size="16"/>导入数据</router-link>
+          <router-link class="action" :to="'/datasets/'+d.dataset_id"><Glyph name="quality" :size="16"/>进入数据工作区</router-link>
+          <router-link :to="'/datasets/'+d.dataset_id+'/import'">导入数据</router-link>
           <router-link :to="'/datasets/'+d.dataset_id+'/versions'">版本时间线</router-link>
-          <router-link :to="'/datasets/'+d.dataset_id+'/batches'">批次追踪</router-link>
           <button @click="openConfig(d)">字段与规则</button>
         </footer>
       </article>

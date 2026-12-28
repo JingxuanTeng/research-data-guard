@@ -66,6 +66,19 @@ def _repair_value(field: str, value: str):
     return parsed
 
 
+def _clone_version_samples(db: Session, from_version_id: int, to_version_id: int) -> None:
+    """集合式复制源版本全量样本到新版本（单条 INSERT ... SELECT，避免逐行 ORM flush 往返）。"""
+    db.execute(
+        text(
+            "INSERT INTO sample_record "
+            "(version_id, sample_no, image_path, label, bbox_json, numeric_value, is_valid) "
+            "SELECT :to_vid, sample_no, image_path, label, bbox_json, numeric_value, is_valid "
+            "FROM sample_record WHERE version_id = :from_vid"
+        ),
+        {"to_vid": to_version_id, "from_vid": from_version_id},
+    )
+
+
 @router.post("")
 def repair_and_create_version(req: RepairRequest, db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
     """修复异常并生成新版本（全量快照 + 变更）"""
@@ -86,78 +99,72 @@ def repair_and_create_version(req: RepairRequest, db: Session = Depends(get_db),
                                           version_no=req.new_version_no).first():
         raise HTTPException(status_code=409, detail="版本号已存在，请选择其他版本号")
 
-    # 创建新版本（全量快照）
-    new_version = DatasetVersion(
-        dataset_id=from_version.dataset_id,
-        version_no=req.new_version_no,
-        parent_version_id=from_version.version_id,
-        status="draft",
-        sample_count=from_version.sample_count,
-        issue_open_count=0,
-        created_by=user.user_id,
-    )
-    db.add(new_version)
-    db.flush()
-
-    # 复制全量样本
-    old_samples = db.query(SampleRecord).filter(SampleRecord.version_id == from_version.version_id).all()
-    new_sample_map = {}
-    for s in old_samples:
-        new_s = SampleRecord(
-            version_id=new_version.version_id,
-            sample_no=s.sample_no,
-            image_path=s.image_path,
-            label=s.label,
-            bbox_json=s.bbox_json, numeric_value=s.numeric_value,
-            is_valid=s.is_valid,
+    try:
+        # 创建新版本（全量快照）
+        new_version = DatasetVersion(
+            dataset_id=from_version.dataset_id,
+            version_no=req.new_version_no,
+            parent_version_id=from_version.version_id,
+            status="draft",
+            sample_count=0,
+            issue_open_count=0,
+            created_by=user.user_id,
         )
-        db.add(new_s)
+        db.add(new_version)
         db.flush()
-        new_sample_map[s.sample_no] = new_s
 
-    # 应用修复
-    target = new_sample_map.get(req.sample_no)
-    if not target:
-        raise HTTPException(status_code=404, detail=f"样本{req.sample_no}不存在")
+        # 集合式复制全量样本，并按索引仅回查待修复的目标样本
+        _clone_version_samples(db, from_version.version_id, new_version.version_id)
+        target = db.query(SampleRecord).filter(
+            SampleRecord.version_id == new_version.version_id,
+            SampleRecord.sample_no == req.sample_no,
+        ).first()
+        if not target:
+            raise HTTPException(status_code=404, detail=f"样本{req.sample_no}不存在")
 
-    old_val = getattr(target, req.field_name, None)
-    if req.field_name == "bbox_json" and old_val is not None:
-        old_val = json.dumps(old_val)
-    setattr(target, req.field_name, new_val)
-    target.is_valid = 1
+        old_val = getattr(target, req.field_name, None)
+        if req.field_name == "bbox_json" and old_val is not None:
+            old_val = json.dumps(old_val)
+        setattr(target, req.field_name, new_val)
+        target.is_valid = 1
 
-    # 记录变更历史
-    hist = SampleRecordHist(
-        sample_id=target.sample_id,
-        version_id=new_version.version_id,
-        field_name=req.field_name,
-        old_value=str(old_val) if old_val is not None else None,
-        new_value=str(new_val) if new_val is not None else None,
-    )
-    db.add(hist)
-    db.flush()
+        # 记录变更历史
+        hist = SampleRecordHist(
+            sample_id=target.sample_id,
+            version_id=new_version.version_id,
+            field_name=req.field_name,
+            old_value=str(old_val) if old_val is not None else None,
+            new_value=str(new_val) if new_val is not None else None,
+        )
+        db.add(hist)
+        db.flush()
 
-    # 创建修复记录（触发器会回写issue状态）
-    repair = RepairRecord(
-        from_version_id=from_version.version_id,
-        to_version_id=new_version.version_id,
-        issue_id=issue.issue_id,
-        operator_id=user.user_id,
-        repair_detail=req.repair_detail,
-    )
-    db.add(repair)
+        # 创建修复记录（触发器会回写issue状态）
+        repair = RepairRecord(
+            from_version_id=from_version.version_id,
+            to_version_id=new_version.version_id,
+            issue_id=issue.issue_id,
+            operator_id=user.user_id,
+            repair_detail=req.repair_detail,
+        )
+        db.add(repair)
 
-    # 审计
-    audit = AuditLog(
-        operator_id=user.user_id, entity_type="version",
-        entity_id=new_version.version_id, action="repair_create",
-        detail=f"修复异常#{issue.issue_id}，创建新版本{req.new_version_no}",
-    )
-    db.add(audit)
-    new_version_id = new_version.version_id
-    dataset_id = from_version.dataset_id
-    repaired_sample_no = req.sample_no
-    db.commit()
+        # 审计
+        audit = AuditLog(
+            operator_id=user.user_id, entity_type="version",
+            entity_id=new_version.version_id, action="repair_create",
+            detail=f"修复异常#{issue.issue_id}，创建新版本{req.new_version_no}",
+        )
+        db.add(audit)
+        new_version_id = new_version.version_id
+        dataset_id = from_version.dataset_id
+        repaired_sample_no = req.sample_no
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    db.refresh(new_version)
 
     # 自动复检（应用层编排，不在触发器内触发质检，避免改同表报错）
     recheck = _run_recheck(db, new_version_id, dataset_id)
@@ -224,17 +231,21 @@ def batch_repair(req: BatchRepairRequest, db: Session = Depends(get_db), user: S
         db.add(new_version)
         db.flush()
 
-        old_samples = db.query(SampleRecord).filter(SampleRecord.version_id == from_version_id).all()
-        new_sample_map = {}
-        for s in old_samples:
-            new_s = SampleRecord(
-                version_id=new_version.version_id, sample_no=s.sample_no,
-                image_path=s.image_path, label=s.label,
-                bbox_json=s.bbox_json, numeric_value=s.numeric_value, is_valid=s.is_valid,
-            )
-            db.add(new_s)
-            db.flush()
-            new_sample_map[s.sample_no] = new_s
+        _clone_version_samples(db, from_version_id, new_version.version_id)
+        target_sample_nos = list({
+            issue_map[item.issue_id].sample_no
+            for item in req.items
+            if issue_map[item.issue_id].sample_no
+        })
+        target_rows = (
+            db.query(SampleRecord).filter(
+                SampleRecord.version_id == new_version.version_id,
+                SampleRecord.sample_no.in_(target_sample_nos),
+            ).all()
+            if target_sample_nos
+            else []
+        )
+        new_sample_map = {s.sample_no: s for s in target_rows}
 
         repaired = []
         for item in req.items:

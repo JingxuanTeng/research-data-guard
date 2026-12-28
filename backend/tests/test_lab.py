@@ -60,6 +60,15 @@ def _user_id(admin_token: str, username: str) -> int:
     raise AssertionError(f"用户不存在：{username}")
 
 
+def _draft_version_id(admin_token: str) -> int:
+    """动态读取当前库中演示草稿版本 V1.2 的 version_id，兼容全新初始化的非 17 自增 ID。"""
+    r = client.get(f"{API}/lab/overview", headers=_auth(admin_token))
+    assert r.status_code == 200, r.text
+    vid = r.json()["data"].get("draft_version_id")
+    assert isinstance(vid, int) and vid > 2, f"未解析到 V1.2 draft version_id: {r.json()}"
+    return vid
+
+
 def _reset_alice_password(admin_token: str, new_password: str = ALICE_PWD) -> None:
     uid = _user_id(admin_token, "alice")
     r = client.post(
@@ -111,13 +120,14 @@ def test_lab_requires_token():
 def test_lab_member_forbidden_write(admin_token, alice_token):
     h = _auth(alice_token)
     alice_id = _user_id(admin_token, "alice")
+    draft_vid = _draft_version_id(admin_token)
     write_calls = [
         ("POST", f"{API}/lab/views/ensure", None),
         ("POST", f"{API}/lab/views/demo/update", {"id": 1, "description": "x"}),
         ("POST", f"{API}/lab/views/demo/reset", {"id": 1}),
         ("POST", f"{API}/lab/indexes/hash/reseed", None),
         ("POST", f"{API}/lab/integrity/run", {"case_id": "pk_dup"}),
-        ("POST", f"{API}/lab/routines/run", {"name": "fn_quality_score", "args": [17]}),
+        ("POST", f"{API}/lab/routines/run", {"name": "fn_quality_score", "args": [draft_vid]}),
         ("POST", f"{API}/lab/triggers/demo", {"version_id": 1}),
         ("POST", f"{API}/lab/backup", None),
         ("POST", f"{API}/lab/backups/prune", {}),
@@ -153,9 +163,11 @@ def test_overview_baseline(admin_token):
     baseline = d["baseline"]
     assert baseline["all_ok"] is True, baseline
     items = {i["key"]: i for i in baseline["items"]}
+    draft_vid = d["draft_version_id"]
+    assert isinstance(draft_vid, int) and draft_vid > 2
     assert len(items) == 6
     assert items["dataset"]["actual"] == "1"
-    assert items["dataset_version"]["actual"] == "1:V1.0:released,2:V1.1:released,17:V1.2:draft"
+    assert items["dataset_version"]["actual"] == f"1:V1.0:released,2:V1.1:released,{draft_vid}:V1.2:draft"
     assert items["quality_rule"]["actual"] == "9"
     assert items["sample_record"]["actual"] == "15"
     assert items["open_issue"]["actual"] == "1"
@@ -333,11 +345,15 @@ def test_routines_list_and_whitelist(admin_token):
     # 非白名单过程只展示定义、不开放调用
     by_name = {x["name"]: x for x in d["procedures"]}
     assert by_name["sp_publish_version"]["callable"] is False
+    draft_vid = d["draft_version_id"]
+    assert isinstance(draft_vid, int) and draft_vid > 2
+    fn_by_name = {x["name"]: x for x in d["functions"]}
+    assert fn_by_name["fn_quality_score"]["default_args"] == [draft_vid]
 
     def run(name: str, args: list[int]):
         return client.post(f"{API}/lab/routines/run", headers=h, json={"name": name, "args": args})
 
-    r = run("fn_quality_score", [17])
+    r = run("fn_quality_score", [draft_vid])
     assert r.status_code == 200, r.text
     d = r.json()["data"]
     assert d["kind"] == "function"
@@ -356,13 +372,13 @@ def test_routines_list_and_whitelist(admin_token):
     assert d["row_count"] == 6
 
     # 写/维护过程（不在白名单）→ 400
-    r = run("sp_publish_version", [17])
+    r = run("sp_publish_version", [draft_vid])
     assert r.status_code == 400
     # 未知名字 → 400
     r = run("sp_not_exists", [])
     assert r.status_code == 400
     # 参数个数不匹配 → 400
-    r = run("fn_quality_score", [17, 18])
+    r = run("fn_quality_score", [draft_vid, draft_vid + 1])
     assert r.status_code == 400
     assert "参数个数不匹配" in r.json()["message"]
 
@@ -390,13 +406,14 @@ def test_trigger_list_and_demo(admin_token, admin_conn_ready):
     assert d["version_after"] == "V1.0"
     assert d["unchanged"] is True
     assert d["sqlstate"] == "45000"
+    draft_vid = _draft_version_id(admin_token)
     assert d["control"] is not None
-    assert d["control"]["version_id"] == 17
+    assert d["control"]["version_id"] == draft_vid
     assert d["control"]["status"] == "draft"
     assert d["control"]["allowed"] is True
 
     # 仅支持演示已发布版本（1/2）→ 其他 id 一律 400
-    r = client.post(f"{API}/lab/triggers/demo", headers=h, json={"version_id": 17})
+    r = client.post(f"{API}/lab/triggers/demo", headers=h, json={"version_id": draft_vid})
     assert r.status_code == 400
     r = client.post(f"{API}/lab/triggers/demo", headers=h, json={"version_id": 3})
     assert r.status_code == 400

@@ -164,12 +164,39 @@ CASE_META: dict[str, dict] = {
 
 # 过程/函数安全调用白名单（只读；仅限 3 函数 + 2 只读对比过程）
 ROUTINE_WHITELIST: dict[str, dict] = {
-    "fn_quality_score": {"kind": "function", "params": ["p_version_id"], "expect": "fn_quality_score(17) = 80.00"},
-    "fn_issue_rate": {"kind": "function", "params": ["p_version_id"], "expect": "fn_issue_rate(17) = 20.00"},
-    "fn_version_root": {"kind": "function", "params": ["p_version_id"], "expect": "fn_version_root(17) = 1"},
+    "fn_quality_score": {"kind": "function", "params": ["p_version_id"], "expect": "fn_quality_score({draft_vid}) = 80.00"},
+    "fn_issue_rate": {"kind": "function", "params": ["p_version_id"], "expect": "fn_issue_rate({draft_vid}) = 20.00"},
+    "fn_version_root": {"kind": "function", "params": ["p_version_id"], "expect": "fn_version_root({draft_vid}) = 1"},
     "sp_version_diff": {"kind": "procedure", "params": ["p_a_version_id", "p_b_version_id"], "expect": "sp_version_diff(1,2) → 1 行 changed/S003"},
     "sp_compare_experiment": {"kind": "procedure", "params": ["p_exp_a_id", "p_exp_b_id"], "expect": "sp_compare_experiment(1,2) → 6 行"},
 }
+
+
+def _format_routine_expect(name: str, draft_vid: int | None) -> str:
+    wl = ROUTINE_WHITELIST.get(name)
+    if not wl:
+        return ""
+    tmpl = wl["expect"]
+    return tmpl.format(draft_vid=draft_vid if draft_vid is not None else "V1.2") if "{draft_vid}" in tmpl else tmpl
+
+
+def _resolve_draft_version_id(cur: Any) -> int | None:
+    """动态解析演示草稿版本 V1.2 的 version_id（兼容全新建库自增 ID 非 17 的场景）。"""
+    cur.execute(
+        "SELECT version_id FROM dataset_version "
+        " WHERE dataset_id = 1 AND version_no = 'V1.2' AND status = 'draft' "
+        " ORDER BY version_id LIMIT 1"
+    )
+    row = cur.fetchone()
+    if row:
+        return int(row["version_id"])
+    cur.execute(
+        "SELECT version_id FROM dataset_version "
+        " WHERE dataset_id = 1 AND status = 'draft' "
+        " ORDER BY version_id LIMIT 1"
+    )
+    row = cur.fetchone()
+    return int(row["version_id"]) if row else None
 WRITE_ROUTINES: frozenset[str] = frozenset({
     "sp_publish_version", "sp_create_version_from_batch", "sp_run_quality_check",
     "sp_restore_version", "sp_archive_audit", "sp_archive_audit_job",
@@ -397,27 +424,36 @@ def _fetch_baseline(cur: Any) -> dict:
         "SELECT (SELECT COUNT(*) FROM dataset) AS dataset_cnt, "
         "       (SELECT COUNT(*) FROM dataset_version) AS version_cnt, "
         "       (SELECT GROUP_CONCAT(CONCAT(version_id, ':', version_no, ':', status) ORDER BY version_id) FROM dataset_version) AS version_rows, "
+        "       (SELECT GROUP_CONCAT(CONCAT(version_no, ':', status) ORDER BY version_id) FROM dataset_version) AS version_no_status, "
         "       (SELECT COUNT(*) FROM quality_rule) AS rule_cnt, "
         "       (SELECT COUNT(*) FROM sample_record) AS sample_cnt, "
         "       (SELECT COUNT(*) FROM quality_issue WHERE status = 'open') AS open_cnt, "
         "       (SELECT COUNT(*) FROM sys_user) AS user_cnt"
     )
     r = cur.fetchone()
+    draft_id = _resolve_draft_version_id(cur)
 
     def _v(x: Any) -> int:
         return int(x or 0)
 
     v_rows = r["version_rows"] or ""
+    v_no_status = r.get("version_no_status") or ""
+    version_ok = (
+        _v(r["version_cnt"]) == 3
+        and v_no_status == "V1.0:released,V1.1:released,V1.2:draft"
+        and draft_id is not None
+        and v_rows.startswith("1:V1.0:released,2:V1.1:released,")
+    )
+    expected_versions = f"3 (1:V1.0:released, 2:V1.1:released, {draft_id or 'V1.2'}:V1.2:draft)"
     items = [
         {"key": "dataset", "label": "数据集", "expected": "1", "actual": str(_v(r["dataset_cnt"])), "ok": _v(r["dataset_cnt"]) == 1},
-        {"key": "dataset_version", "label": "数据版本(含 id/状态)", "expected": "3 (1:V1.0:released, 2:V1.1:released, 17:V1.2:draft)", "actual": v_rows,
-         "ok": _v(r["version_cnt"]) == 3 and v_rows == "1:V1.0:released,2:V1.1:released,17:V1.2:draft"},
+        {"key": "dataset_version", "label": "数据版本(含 id/状态)", "expected": expected_versions, "actual": v_rows, "ok": version_ok},
         {"key": "quality_rule", "label": "质检规则", "expected": "9", "actual": str(_v(r["rule_cnt"])), "ok": _v(r["rule_cnt"]) == 9},
         {"key": "sample_record", "label": "样本记录", "expected": "15", "actual": str(_v(r["sample_cnt"])), "ok": _v(r["sample_cnt"]) == 15},
         {"key": "open_issue", "label": "未解决异常", "expected": "1", "actual": str(_v(r["open_cnt"])), "ok": _v(r["open_cnt"]) == 1},
         {"key": "sys_user", "label": "系统用户", "expected": "3", "actual": str(_v(r["user_cnt"])), "ok": _v(r["user_cnt"]) == 3},
     ]
-    return {"all_ok": all(i["ok"] for i in items), "items": items}
+    return {"all_ok": all(i["ok"] for i in items), "draft_version_id": draft_id, "items": items}
 
 
 def _fetch_object_counts(cur: Any) -> dict:
@@ -493,6 +529,7 @@ def get_overview(user: Any) -> dict:
     return {
         "object_counts": counts,
         "baseline": baseline,
+        "draft_version_id": baseline.get("draft_version_id"),
         "capabilities": caps,
         "is_admin": user.role == "admin",
         "my_role": user.role,
@@ -503,7 +540,21 @@ def get_overview(user: Any) -> dict:
 
 def get_catalog(tab: str | None = None) -> dict:
     t0 = time.perf_counter()
-    items = [i for i in LAB_CATALOG if (not tab or i["tab"] == tab)]
+    draft_vid: int | None = None
+    if not tab or tab == "d":
+        try:
+            with app_conn() as conn:
+                draft_vid = _resolve_draft_version_id(conn.cursor())
+        except Exception:  # noqa: BLE001
+            draft_vid = None
+    items = []
+    for raw in LAB_CATALOG:
+        if tab and raw["tab"] != tab:
+            continue
+        item = dict(raw)
+        if item["id"] == "d_fn_quality_score" and draft_vid is not None:
+            item["snippet"] = f"SELECT fn_quality_score({draft_vid}) AS result"
+        items.append(item)
     return {"total": len(items), "items": items, "duration_ms": _duration_ms(t0)}
 
 
@@ -790,7 +841,9 @@ def hash_evidence() -> dict:
             " WHERE table_schema = DATABASE() AND table_name = 'quality_issue' AND index_name = 'idx_issue_dashboard' LIMIT 1"
         )
         btree_row = cur.fetchone()
-        explain_btree = _explain(cur, "SELECT * FROM quality_issue WHERE version_id = 17 AND status = 'open' AND severity = 'medium'")
+        draft_vid = _resolve_draft_version_id(cur) or 1
+        btree_sql = f"SELECT * FROM quality_issue WHERE version_id = {draft_vid} AND status = 'open' AND severity = 'medium'"
+        explain_btree = _explain(cur, btree_sql)
 
     indexes = list(grouped.values())
     hash_count = sum(1 for i in indexes if i["index_type"] == "HASH")
@@ -808,7 +861,7 @@ def hash_evidence() -> dict:
             "table": "quality_issue",
             "index_name": "idx_issue_dashboard",
             "index_type": btree_row["it"] if btree_row else None,
-            "explain": {"sql": "EXPLAIN SELECT * FROM quality_issue WHERE version_id = 17 AND status = 'open' AND severity = 'medium'", "rows": explain_btree},
+            "explain": {"sql": f"EXPLAIN {btree_sql}", "rows": explain_btree},
         },
         "note": "EXPLAIN 无 index_type 列（MySQL 8）；HASH 证据取自 information_schema.STATISTICS.index_type 与 SHOW INDEX.Index_type",
         "duration_ms": _duration_ms(t0),
@@ -957,6 +1010,14 @@ def list_routines() -> dict:
         param_map: dict[str, list[dict]] = defaultdict(list)
         for p in cur.fetchall():
             param_map[p["n"]].append({"name": p["pname"], "type": p["dtype"], "mode": p["mode"]})
+        draft_vid = _resolve_draft_version_id(cur)
+        default_args_map: dict[str, list[int]] = {
+            "fn_quality_score": [draft_vid] if draft_vid is not None else [1],
+            "fn_issue_rate": [draft_vid] if draft_vid is not None else [1],
+            "fn_version_root": [draft_vid] if draft_vid is not None else [1],
+            "sp_version_diff": [1, 2],
+            "sp_compare_experiment": [1, 2],
+        }
         functions: list[dict] = []
         procedures: list[dict] = []
         for r in rows:
@@ -975,12 +1036,14 @@ def list_routines() -> dict:
                 "last_altered": _jsonable(r["altered"]),
                 "callable": name in ROUTINE_WHITELIST,
                 "definition": definition,
-                "expect": wl["expect"] if wl else None,
+                "expect": _format_routine_expect(name, draft_vid) if wl else None,
+                "default_args": default_args_map.get(name) if wl else None,
                 "reason": None if name in ROUTINE_WHITELIST else "写/维护过程：仅展示定义，不开放调用",
             }
             (functions if kind == "function" else procedures).append(item)
     return {
         "counts": {"functions": len(functions), "procedures": len(procedures)},
+        "draft_version_id": draft_vid,
         "functions": functions,
         "procedures": procedures,
         "duration_ms": _duration_ms(t0),
@@ -1045,7 +1108,7 @@ def run_routine(name: str, args: list[int], db: Any, operator_id: int) -> dict:
         "rows": rows_j,
         "row_count": len(rows_j),
         "extra_result_sets": extra,
-        "expect_note": wl["expect"],
+        "expect_note": _format_routine_expect(name, args[0] if len(args) == 1 else None),
         "duration_ms": _duration_ms(t0),
     }
 
@@ -1153,22 +1216,25 @@ def run_trigger_demo(version_id: int, db: Any, operator_id: int) -> dict:
         cur.execute("SELECT version_no FROM dataset_version WHERE version_id = %s", (version_id,))
         after = cur.fetchone()["version_no"]
 
-        # 对照：同语句对 draft 版本（id=17）在回滚事务内允许通过
+        # 对照：同语句对 draft 版本（动态解析 V1.2）在回滚事务内允许通过
         control: dict | None = None
-        cur.execute("SELECT status, version_no FROM dataset_version WHERE version_id = 17")
-        draft = cur.fetchone()
-        if draft and draft["status"] == "draft":
+        draft_vid = _resolve_draft_version_id(cur)
+        draft = None
+        if draft_vid is not None:
+            cur.execute("SELECT status, version_no FROM dataset_version WHERE version_id = %s", (draft_vid,))
+            draft = cur.fetchone()
+        if draft_vid is not None and draft and draft["status"] == "draft":
             cur.execute("START TRANSACTION")
             c_errno = 0
             c_affected = 0
             try:
-                cur.execute("UPDATE dataset_version SET version_no = %s WHERE version_id = 17", ("V9.9",))
+                cur.execute("UPDATE dataset_version SET version_no = %s WHERE version_id = %s", ("V9.9", draft_vid))
                 c_affected = int(cur.rowcount)
             except pymysql.err.MySQLError as exc:
                 c_errno = int(exc.args[0])
             finally:
                 conn.rollback()
-            control = {"version_id": 17, "status": draft["status"], "allowed": c_errno == 0 and c_affected == 1,
+            control = {"version_id": draft_vid, "status": draft["status"], "allowed": c_errno == 0 and c_affected == 1,
                        "affected_rows": c_affected, "errno": c_errno, "version_no_after_rollback": draft["version_no"]}
     ok = errno == 1644 and after == before
     if errno == 0:
