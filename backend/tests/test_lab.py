@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.config import settings
 from app.core.lab_cities import ROW_COUNT, initialize
 from app.core.lab_db import backup_dir_path
 from app.main import app
@@ -323,6 +324,31 @@ def test_hash_index_demo(admin_token):
 # ------------------------------------------------------------
 # 5. Tab c 完整性实验
 # ------------------------------------------------------------
+def test_integrity_trial(admin_token):
+    headers = _auth(admin_token)
+    url = f"{API}/lab/integrity"
+    def snapshot():
+        return client.get(url + "/tables", headers=headers).json()["data"]
+    initial = snapshot()
+    for payload, code in [
+        (dict(table="parent", pid=1, name="other"), 1062),
+        (dict(table="parent", pid=99, name="l-001"), 1062),
+        (dict(table="child", cid=999, pid=42), 1452),
+        (dict(table="child", cid=1, pid=2), 1062),
+        (dict(table="child", cid=3, pid=3), 0),
+        (dict(table="parent", pid=4, name="O'Brien"), 0),
+    ]:
+        r = client.post(url + "/trial", headers=headers, json=payload)
+        assert r.status_code == 200, r.text
+        d = r.json()["data"]
+        assert d["ok"] and d["errno"] == code and d["rolled_back"] and d["unchanged"]
+        assert d["before"] == d["after"] == initial == snapshot()
+        key = payload["table"]
+        assert len(d["during"][key]) == len(initial[key]) + int(not code)
+    for bad in [dict(table="child", cid=-1, pid=2), dict(table="parent", pid=4, name=" ")]:
+        assert client.post(url + "/trial", headers=headers, json=bad).status_code in (400, 422)
+
+
 def test_integrity_cases(admin_token, admin_conn_ready):
     h = _auth(admin_token)
     cases = [
@@ -373,6 +399,12 @@ def test_routines_list_and_whitelist(admin_token):
     assert by_name["sp_publish_version"]["callable"] is False
     draft_vid = d["draft_version_id"]
     assert isinstance(draft_vid, int) and draft_vid > 2
+    for item in d["functions"] + d["procedures"]:
+        assert item["definition"] != "None"
+        if item["definition"]:
+            assert item["definition"].startswith("CREATE") and item["name"] in item["definition"]
+    if settings.BACKUP_DATABASE_URL:
+        assert "CREATE" in by_name["sp_create_version_from_batch"]["definition"]
     fn_by_name = {x["name"]: x for x in d["functions"]}
     assert fn_by_name["fn_quality_score"]["default_args"] == [draft_vid]
 

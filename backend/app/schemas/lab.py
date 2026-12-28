@@ -23,6 +23,25 @@ class ViewResetRequest(BaseModel):
     id: int | None = Field(default=None, ge=1, le=1_000_000)
 
 
+class ParentTrial(BaseModel, extra="forbid"):
+    table: Literal["parent"]
+    pid: int = Field(strict=True, ge=0, le=4294967295)
+    name: str = Field(min_length=1, max_length=32)
+
+    @field_validator("name")
+    @classmethod
+    def valid_name(cls, value: str) -> str:
+        if not value.strip() or not value.isprintable():
+            raise ValueError("请输入可显示的名称")
+        return value
+
+
+class ChildTrial(BaseModel, extra="forbid"):
+    table: Literal["child"]
+    cid: int = Field(strict=True, ge=0, le=4294967295)
+    pid: int = Field(strict=True, ge=0, le=4294967295)
+
+
 class IntegrityRunRequest(BaseModel):
     case_id: Literal["pk_dup", "uk_dup", "fk_missing", "biz_pk_dup", "biz_fk_missing"]
 

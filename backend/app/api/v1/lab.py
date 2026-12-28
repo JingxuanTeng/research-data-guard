@@ -11,7 +11,7 @@ from app.models.sys_user import SysUser
 from app.schemas.common import success
 from app.schemas.lab import (
     ConcurrencyRequest,
-    IntegrityRunRequest,
+    IntegrityRunRequest, ParentTrial, ChildTrial,
     RoutineRunRequest,
     TriggerDemoRequest,
     ViewResetRequest,
@@ -117,6 +117,20 @@ def lab_hash_reseed(user: SysUser = Depends(require_admin), db: Session = Depend
 
 
 # ---------------- Tab c 完整性实验 ----------------
+@router.get("/integrity/tables")
+def lab_integrity_tables(user: SysUser = Depends(get_current_user)):
+    return success(data=lab_service.integrity_tables())
+
+
+@router.post("/integrity/trial")
+def lab_integrity_trial(
+    req: ParentTrial | ChildTrial,
+    user: SysUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    return success(data=lab_service.integrity_trial(req, db, user.user_id))
+
+
 @router.post("/integrity/run")
 def lab_integrity_run(
     req: IntegrityRunRequest,

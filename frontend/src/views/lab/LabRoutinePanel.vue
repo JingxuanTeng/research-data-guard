@@ -230,18 +230,8 @@
       </el-collapse-item>
     </el-collapse>
 
-    <el-card v-if="triggerDetail" shadow="never" class="res-card">
-      <template #header>
-        <span class="card-title">触发器定义 · {{ triggerDetail.name }}（{{ triggerDetail.table }} · {{ triggerDetail.source_script }}）</span>
-      </template>
-      <p class="muted rt-intro">{{ triggerDetail.summary }}</p>
-      <pre class="mono ddl-box">{{ triggerDetail.ddl }}</pre>
-    </el-card>
-
     </template>
-    <el-dialog v-model="showDefinition" append-to-body width="min(720px,94vw)" :title="definition?.name + ' · 数据库定义'">
-      <pre class="mono ddl-box">{{ definition?.definition || '当前连接未返回定义。' }}</pre>
-    </el-dialog>
+    <SqlDefinition v-model="showDefinition" :item="definition" />
   </div>
 </template>
 
@@ -250,6 +240,7 @@ import { computed, onMounted, ref } from 'vue'
 import api, { errorMessage } from '../../api'
 import { useUserStore } from '../../stores/user'
 import Glyph from '../../components/Glyph.vue'
+import SqlDefinition from './SqlDefinition.vue'
 import { useLab } from './labBook'
 
 // 后端未提供 default_args 时的静态兜底参数
@@ -270,7 +261,6 @@ const runningName = ref('')
 const routineResults = ref({})
 const routineResult = computed(() => routineResults.value[picked.value[mode.value]])
 const demoResult = ref(null)
-const triggerDetail = ref(null)
 const detailLoading = ref('')
 const demoVersion = ref(1)
 const openTables = ref([])
@@ -357,7 +347,7 @@ async function loadTriggerDetail(name) {
   errorMsg.value = ''
   try {
     const { data } = await api.get(`/lab/triggers/${encodeURIComponent(name)}`)
-    triggerDetail.value = data.data
+    definition.value = data.data
   } catch (e) {
     errorMsg.value = errorMessage(e, '读取触发器定义失败')
   } finally {
@@ -451,10 +441,5 @@ onMounted(loadAll)
 .rt-err-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; }
 .rt-errno strong { font-size: 17px; color: #b83b3b; }
 .rt-err-msg { font-size: 12px; color: #7a2f2f; word-break: break-all; white-space: pre-wrap; }
-.ddl-box {
-  background: #f6f8f7; border: 1px solid var(--line); border-radius: 6px;
-  padding: 10px 12px; font-size: 12px; white-space: pre-wrap; word-break: break-all;
-  max-height: 280px; overflow: auto; margin: 0;
-}
 .muted { color: var(--muted); font-size: 12px; }
 </style>

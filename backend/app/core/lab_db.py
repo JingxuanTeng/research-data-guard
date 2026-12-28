@@ -6,7 +6,7 @@
 - 所有连接按能力分档：
     app_conn    → DATABASE_URL（rdg_app，读/演示/过程调用/并发）
     admin_conn  → LAB_ADMIN_DATABASE_URL（rdg_lab_admin，DDL/SHOW CREATE/GRANT/恢复）
-    backup_conn → BACKUP_DATABASE_URL（rdg_backup，仅取主机/库名/口令给 mysqldump）
+    backup_conn → BACKUP_DATABASE_URL（rdg_backup，用于 mysqldump 和同库例程定义只读查询）
     demo_conn   → LAB_DEMO_DATABASE_URL（rdg_lab_demo，1142 演示）
 - 任何 DSN 缺失 → LabConfigMissing（调用方转为 503 + 中文原因），绝不影响其余能力。
 - 口令/DSN 绝不进入日志、响应、审计：所有输出前经 redact()。

@@ -37,6 +37,7 @@ from app.core.lab_db import (
     LabConfigMissing,
     admin_conn,
     app_conn,
+    backup_conn,
     backup_dir_path,
     demo_conn,
     find_tool,
@@ -946,6 +947,77 @@ def _case_counts(cur: Any, tables: tuple[str, ...]) -> dict[str, int]:
     return out
 
 
+def _ref_snapshot(cur) -> dict:
+    cur.execute("SELECT pid, name FROM lab_ref_parent ORDER BY pid")
+    parent = list(cur.fetchall())
+    cur.execute("SELECT cid, pid FROM lab_ref_child ORDER BY cid")
+    return {"parent": parent, "child": list(cur.fetchall())}
+
+
+def integrity_tables() -> dict:
+    with app_conn() as conn:
+        return _ref_snapshot(conn.cursor())
+
+
+def integrity_trial(req, db: Any, operator_id: int) -> dict:
+    if maintenance.is_set():
+        raise HTTPException(409, "正在恢复数据库，请稍后重试")
+    start = time.perf_counter()
+    parent = req.table == "parent"
+    if parent:
+        sql = "INSERT INTO lab_ref_parent (pid, name) VALUES (%s, %s)"
+        values = (req.pid, req.name)
+    else:
+        sql = "INSERT INTO lab_ref_child (cid, pid) VALUES (%s, %s)"
+        values = (req.cid, req.pid)
+    errno, message, conflict = 0, "", None
+    with app_conn(autocommit=False) as conn:
+        cur = conn.cursor()
+        conn.begin()
+        try:
+            before = _ref_snapshot(cur)
+            if parent:
+                # 由数据库按实际排序规则判断名称重复。
+                cur.execute("SELECT pid FROM lab_ref_parent WHERE name=%s", (req.name,))
+                hit = cur.fetchone()
+                if any(row["pid"] == req.pid for row in before["parent"]):
+                    conflict = {"key": "pid", "id": req.pid}
+                elif hit:
+                    conflict = {"key": "name", "id": hit["pid"]}
+            elif any(row["cid"] == req.cid for row in before["child"]):
+                conflict = {"key": "cid", "id": req.cid}
+            elif not any(row["pid"] == req.pid for row in before["parent"]):
+                conflict = {"key": "fk", "id": req.pid}
+            statement = cur.mogrify(sql, values)
+            try:
+                cur.execute(sql, values)
+            except pymysql.err.IntegrityError as exc:
+                errno = int(exc.args[0])
+                if errno not in (1062, 1216, 1452):
+                    raise
+                message = str(exc.args[1])
+            during = _ref_snapshot(cur)
+        finally:
+            conn.rollback()
+        after = _ref_snapshot(cur)
+    expected = 0 if not conflict else (1452 if conflict["key"] == "fk" else 1062)
+    normalized = errno == 1216
+    code = 1452 if normalized else errno
+    ok = code == expected and len(during[req.table]) == len(before[req.table]) + int(not errno)
+    duration = _duration_ms(start)
+    audit_safe(db, operator_id, "lab", 0, "lab_integrity_demo", {
+        "case_id": "trial_" + req.table, "errno": errno, "ms": duration,
+    })
+    return {
+        "table": req.table, "sql": statement, "conflict": conflict,
+        "before": before, "during": during, "after": after,
+        "unchanged": before == after, "rolled_back": True, "ok": ok,
+        "errno": code, "expect_errno": expected, "normalized_from_1216": normalized,
+        "message": message, "duration_ms": duration, "conn_scope": "rdg_app",
+        "sqlstate": sqlstate_of(errno) if errno else None,
+    }
+
+
 def _run_integrity_once(conn_factory: Any, case_id: str, is_admin_conn: bool) -> dict:
     meta = CASE_META[case_id]
     errno = 0
@@ -1021,6 +1093,8 @@ def run_integrity(case_id: str, db: Any, operator_id: int) -> dict:
 # 6. Tab d 过程与触发器实验
 # ============================================================
 def _show_create_definition(cur: Any, kind: str, name: str) -> str:
+    if not IDENT_RE.fullmatch(name):
+        return ""
     ddl_kw = "FUNCTION" if kind == "function" else "PROCEDURE"
     cur.execute(f"SHOW CREATE {ddl_kw} `{name}`")
     row = cur.fetchone()
@@ -1028,9 +1102,33 @@ def _show_create_definition(cur: Any, kind: str, name: str) -> str:
         return ""
     for k, v in row.items():
         if str(k).lower().startswith("create "):
-            return str(v)
-    vals = list(row.values())
-    return str(vals[2]) if len(vals) > 2 else ""
+            return v or ""
+    return ""
+
+
+def _fill_missing_definitions(cur, functions, procedures):
+    missing = [(kind, item) for kind, items in (("function", functions), ("procedure", procedures))
+               for item in items if not item["definition"]]
+    if not missing:
+        return
+    identity = "SELECT @@server_uuid AS server_id, DATABASE() AS db_name"
+    try:
+        cur.execute(identity)
+        target = cur.fetchone()
+        # 只为当前库中应用账号已可见的例程读取 DDL，不通过备份连接执行例程。
+        with backup_conn(autocommit=True) as reader:
+            source = reader.cursor()
+            source.execute(identity)
+            if source.fetchone() != target:
+                logger.warning("定义读取连接与应用数据库不一致")
+                return
+            for kind, item in missing:
+                try:
+                    item["definition"] = _show_create_definition(source, kind, item["name"])
+                except pymysql.err.MySQLError:
+                    logger.warning("无法读取例程定义 %s", item["name"])
+    except (LabConfigMissing, pymysql.err.MySQLError):
+        logger.warning("例程定义读取连接不可用")
 
 
 def list_routines() -> dict:
@@ -1085,6 +1183,7 @@ def list_routines() -> dict:
                 "reason": None if name in ROUTINE_WHITELIST else "写/维护过程：仅展示定义，不开放调用",
             }
             (functions if kind == "function" else procedures).append(item)
+        _fill_missing_definitions(cur, functions, procedures)
     return {
         "counts": {"functions": len(functions), "procedures": len(procedures)},
         "draft_version_id": draft_vid,
@@ -1219,11 +1318,8 @@ def trigger_detail(name: str) -> dict:
     if row:
         for k, v in row.items():
             if "original statement" in str(k).lower():
-                ddl = str(v)
+                ddl = v or ""
                 break
-        if not ddl:
-            vals = list(row.values())
-            ddl = str(vals[2]) if len(vals) > 2 else ""
     meta = TRIGGER_META[name]
     return {
         "name": name, "table": meta["table"], "source_script": meta["source_script"],
