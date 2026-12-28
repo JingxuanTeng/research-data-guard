@@ -66,6 +66,7 @@ def conn_params(attr: str, use_database: bool = True) -> dict:
         "user": u.username or "",
         "password": u.password or "",
         "database": (u.database or "research_data_guard") if use_database else None,
+        "unix_socket": u.query.get("unix_socket") or None,
     }
 
 
@@ -73,19 +74,23 @@ def conn_params(attr: str, use_database: bool = True) -> dict:
 def raw_conn(attr: str, autocommit: bool = False, use_database: bool = True) -> Iterator[pymysql.connections.Connection]:
     """按 DSN 打开一次性 pymysql 直连（DictCursor），退出必关闭。"""
     p = conn_params(attr, use_database=use_database)
-    conn = pymysql.connect(
-        host=p["host"],
-        port=p["port"],
-        user=p["user"],
-        password=p["password"],
-        database=p["database"],
-        charset="utf8mb4",
-        autocommit=autocommit,
-        cursorclass=pymysql.cursors.DictCursor,
-        connect_timeout=8,
-        read_timeout=60,
-        write_timeout=60,
-    )
+    kw: dict = {
+        "user": p["user"],
+        "password": p["password"],
+        "database": p["database"],
+        "charset": "utf8mb4",
+        "autocommit": autocommit,
+        "cursorclass": pymysql.cursors.DictCursor,
+        "connect_timeout": 8,
+        "read_timeout": 60,
+        "write_timeout": 60,
+    }
+    if p.get("unix_socket"):
+        kw["unix_socket"] = p["unix_socket"]
+    else:
+        kw["host"] = p["host"]
+        kw["port"] = p["port"]
+    conn = pymysql.connect(**kw)
     try:
         yield conn
     finally:

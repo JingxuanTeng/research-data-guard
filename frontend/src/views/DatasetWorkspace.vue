@@ -1,14 +1,16 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api, { errorMessage } from '../api'
 import Glyph from '../components/Glyph.vue'
-import WorkspaceQualityTab from './workspace/WorkspaceQualityTab.vue'
-import WorkspaceSamplesTab from './workspace/WorkspaceSamplesTab.vue'
-import WorkspaceImportTab from './workspace/WorkspaceImportTab.vue'
-import WorkspaceVersionsTab from './workspace/WorkspaceVersionsTab.vue'
-import WorkspaceExperimentsTab from './workspace/WorkspaceExperimentsTab.vue'
-import WorkspaceLineageTab from './workspace/WorkspaceLineageTab.vue'
+
+// 6 个工作区标签页按需异步加载，避免首次进入数据工作区时加载全部重型图表与画廊代码
+const WorkspaceQualityTab = defineAsyncComponent(() => import('./workspace/WorkspaceQualityTab.vue'))
+const WorkspaceSamplesTab = defineAsyncComponent(() => import('./workspace/WorkspaceSamplesTab.vue'))
+const WorkspaceImportTab = defineAsyncComponent(() => import('./workspace/WorkspaceImportTab.vue'))
+const WorkspaceVersionsTab = defineAsyncComponent(() => import('./workspace/WorkspaceVersionsTab.vue'))
+const WorkspaceExperimentsTab = defineAsyncComponent(() => import('./workspace/WorkspaceExperimentsTab.vue'))
+const WorkspaceLineageTab = defineAsyncComponent(() => import('./workspace/WorkspaceLineageTab.vue'))
 
 const VALID_TABS = new Set(['quality', 'samples', 'import', 'versions', 'experiments', 'lineage'])
 
@@ -24,6 +26,7 @@ const versions = ref([])
 const selectedVersionId = ref(null)
 const activeTab = ref('quality')
 const traceIssueId = ref(null)
+const focusSample = ref(null)
 const refreshSeq = ref(0)
 
 const datasetId = computed(() => Number(route.params.id))
@@ -122,6 +125,11 @@ function onTraceIssue({ versionId, issueId }) {
   switchTab('lineage')
 }
 
+function onInspectSample(payload) {
+  focusSample.value = { ...(payload || {}), seq: Date.now() }
+  switchTab('samples')
+}
+
 function syncTabFromQuery() {
   const qTab = String(route.query.tab || 'quality')
   activeTab.value = VALID_TABS.has(qTab) ? qTab : 'quality'
@@ -137,6 +145,7 @@ watch(
   () => {
     selectedVersionId.value = null
     traceIssueId.value = null
+    focusSample.value = null
     syncTabFromQuery()
     loadWorkspace()
   },
@@ -248,6 +257,7 @@ onMounted(loadWorkspace)
             @refresh-versions="refreshVersions"
             @switch-tab="switchTab"
             @trace-issue="onTraceIssue"
+            @inspect-sample="onInspectSample"
           />
         </el-tab-pane>
 
@@ -257,6 +267,7 @@ onMounted(loadWorkspace)
             :versions="versions"
             :version-id="selectedVersionId"
             :refresh-seq="refreshSeq"
+            :focus-sample="focusSample"
           />
         </el-tab-pane>
 

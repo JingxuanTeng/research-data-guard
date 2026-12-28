@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import api, { errorMessage } from '../../api'
 import { ElMessage, ElMessageBox } from '../../plugins/services'
 import Glyph from '../../components/Glyph.vue'
@@ -9,6 +9,7 @@ const props = defineProps({
   versionId: { type: Number, default: null },
   versions: { type: Array, default: () => [] },
   refreshSeq: { type: Number, default: 0 },
+  focusSample: { type: Object, default: null },
 })
 
 // 引擎状态与非结构化资产
@@ -19,8 +20,11 @@ const assets = ref([])
 const seeding = ref(false)
 const syncing = ref(false)
 
-// 子视图：images / texts / structured
+// 子视图：images / texts / structured；质量快速筛选与精准跳转高亮
 const subTab = ref('images')
+const qualityFilter = ref('') // '' | 'issue' | 'ok'
+const highlightedAssetId = ref('')
+let highlightTimer = null
 
 // 结构化样本表（来自 MySQL sample_record）
 const structLoading = ref(false)
@@ -74,6 +78,15 @@ const QUICK_QUERIES = ['夜间行人', '晴天小轿车', '手机号隐私', '�
 
 const imageAssets = computed(() => assets.value.filter((a) => a.modality === 'image'))
 const textAssets = computed(() => assets.value.filter((a) => a.modality === 'text'))
+
+function matchQualityFilter(a) {
+  if (!qualityFilter.value) return true
+  if (qualityFilter.value === 'issue') return a.quality_status !== 'ok'
+  return a.quality_status === 'ok'
+}
+
+const filteredImageAssets = computed(() => imageAssets.value.filter(matchQualityFilter))
+const filteredTextAssets = computed(() => textAssets.value.filter(matchQualityFilter))
 
 const selectedVersion = computed(
   () => props.versions.find((v) => Number(v.version_id) === Number(props.versionId)) || null,
@@ -396,18 +409,47 @@ async function removeAsset(asset) {
   }
 }
 
-watch(() => [props.dataset?.dataset_id, props.refreshSeq], () => {
+async function applyFocusSample(target) {
+  if (!target) return
+  qualityFilter.value = ''
+  if (target.modality === 'image') subTab.value = 'images'
+  else if (target.modality === 'text') subTab.value = 'texts'
+
+  if (target.code === 'near_duplicate') {
+    searchModality.value = target.modality === 'image' || target.modality === 'text' ? target.modality : 'all'
+    await runDuplicateCheck()
+  }
+
+  if (target.assetId) {
+    highlightedAssetId.value = target.assetId
+    if (highlightTimer) clearTimeout(highlightTimer)
+    highlightTimer = setTimeout(() => {
+      highlightedAssetId.value = ''
+    }, 4500)
+    await nextTick()
+    const el = document.querySelector(`[data-asset-id="${CSS.escape(target.assetId)}"]`)
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
+}
+
+watch(() => [props.dataset?.dataset_id, props.refreshSeq], async () => {
   closePanel()
-  loadVectorData()
+  await loadVectorData()
+  if (props.focusSample) await applyFocusSample(props.focusSample)
+})
+
+watch(() => props.focusSample, (val) => {
+  if (val) applyFocusSample(val)
 })
 
 watch(() => [props.versionId, props.refreshSeq], () => {
   loadStructuredSamples(1)
 })
 
-onMounted(() => {
-  loadVectorData()
+onMounted(async () => {
+  await loadVectorData()
   loadStructuredSamples(1)
+  if (props.focusSample) await applyFocusSample(props.focusSample)
 })
 </script>
 
@@ -608,10 +650,17 @@ onMounted(() => {
           结构化样本表 <span>{{ structTotal }}</span>
         </button>
       </div>
-      <div class="vs-subbar-hint">
-        <template v-if="subTab === 'images'">自动执行分辨率 / 亮度 / 模糊度 / 标注框越界质检，绿色框合规、红色虚线框越界</template>
-        <template v-else-if="subTab === 'texts'">自动执行长度 / 乱码 / PII 手机号邮箱证件号泄露 / JSONL 格式质检</template>
-        <template v-else>直读 MySQL 当前版本 {{ selectedVersion?.version_no || '' }} 的 sample_record 样本明细</template>
+      <div class="vs-subbar-right">
+        <div v-if="subTab !== 'structured'" class="vs-qfilter">
+          <button :class="['vs-qf-btn', { active: qualityFilter === '' }]" type="button" @click="qualityFilter = ''">全部</button>
+          <button :class="['vs-qf-btn', { active: qualityFilter === 'issue' }]" type="button" @click="qualityFilter = 'issue'">仅看异常</button>
+          <button :class="['vs-qf-btn', { active: qualityFilter === 'ok' }]" type="button" @click="qualityFilter = 'ok'">仅看通过</button>
+        </div>
+        <div class="vs-subbar-hint">
+          <template v-if="subTab === 'images'">自动执行分辨率 / 亮度 / 模糊度 / 标注框越界质检，绿色框合规、红色虚线框越界</template>
+          <template v-else-if="subTab === 'texts'">自动执行长度 / 乱码 / PII 手机号邮箱证件号泄露 / JSONL 格式质检</template>
+          <template v-else>直读 MySQL 当前版本 {{ selectedVersion?.version_no || '' }} 的 sample_record 样本明细</template>
+        </div>
       </div>
     </div>
 
@@ -620,11 +669,15 @@ onMounted(() => {
       <el-empty v-if="!imageAssets.length" description="暂无图像样本，点击上方「上传图像」或「加载演示图像与文本」立即体验">
         <el-button type="primary" :loading="seeding" @click="seedDemoAssets">一键加载 6 张演示图像 + 5 条文本</el-button>
       </el-empty>
+      <el-empty v-else-if="!filteredImageAssets.length" description="当前筛选条件下暂无图像样本" :image-size="64">
+        <el-button size="small" @click="qualityFilter = ''">查看全部图像</el-button>
+      </el-empty>
       <div v-else class="vs-img-grid">
         <div
-          v-for="item in imageAssets"
+          v-for="item in filteredImageAssets"
           :key="item.asset_id"
-          :class="['vs-img-card', `st-${item.quality_status}`]"
+          :data-asset-id="item.asset_id"
+          :class="['vs-img-card', `st-${item.quality_status}`, { 'vs-card-highlight': highlightedAssetId === item.asset_id }]"
         >
           <div class="vs-img-stage" @click="previewAsset = item">
             <img v-if="item.preview_data_url" :src="item.preview_data_url" :alt="item.title" class="vs-img-el" />
@@ -678,11 +731,15 @@ onMounted(() => {
       <el-empty v-if="!textAssets.length" description="暂无文本语料，点击上方「上传/录入文本」或「加载演示图像与文本」立即体验">
         <el-button type="primary" :loading="seeding" @click="seedDemoAssets">一键加载演示图像与文本</el-button>
       </el-empty>
+      <el-empty v-else-if="!filteredTextAssets.length" description="当前筛选条件下暂无文本样本" :image-size="64">
+        <el-button size="small" @click="qualityFilter = ''">查看全部文本</el-button>
+      </el-empty>
       <div v-else class="vs-txt-list">
         <div
-          v-for="item in textAssets"
+          v-for="item in filteredTextAssets"
           :key="item.asset_id"
-          :class="['vs-txt-card', `st-${item.quality_status}`]"
+          :data-asset-id="item.asset_id"
+          :class="['vs-txt-card', `st-${item.quality_status}`, { 'vs-card-highlight': highlightedAssetId === item.asset_id }]"
         >
           <div class="vs-txt-head">
             <div class="vs-txt-title-group">
@@ -1252,6 +1309,39 @@ onMounted(() => {
 .vs-subbar-hint {
   font-size: 12px;
   color: var(--muted);
+}
+.vs-subbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.vs-qfilter {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: #edf3f0;
+  gap: 2px;
+}
+.vs-qf-btn {
+  padding: 3px 9px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #466058;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.vs-qf-btn.active {
+  background: #fff;
+  color: var(--green);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+.vs-card-highlight {
+  border-color: var(--green) !important;
+  box-shadow: 0 0 0 3px rgba(7, 129, 107, 0.28), 0 8px 20px rgba(7, 129, 107, 0.14);
+  transition: box-shadow 0.25s ease;
 }
 
 .vs-img-grid {

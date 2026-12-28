@@ -84,3 +84,22 @@ def require_owner(db: Session, user: SysUser, project_id: int) -> None:
     if p.owner_id == user.user_id:
         return
     _require(project_id, user, db, "owner")
+
+
+def allowed_project_ids(db: Session, user: SysUser) -> set[int] | None:
+    """返回用户有权浏览的项目 ID 集合；系统管理员返回 None（全库可见）。"""
+    if user.role == "admin":
+        return None
+    rows = db.query(ProjectMember.project_id).filter(ProjectMember.user_id == user.user_id).all()
+    return {int(r[0]) for r in rows}
+
+
+def allowed_dataset_ids(db: Session, user: SysUser) -> set[int] | None:
+    """返回用户有权浏览的数据集 ID 集合；系统管理员返回 None（全库可见）。"""
+    pids = allowed_project_ids(db, user)
+    if pids is None:
+        return None
+    if not pids:
+        return set()
+    rows = db.query(Dataset.dataset_id).filter(Dataset.project_id.in_(pids)).all()
+    return {int(r[0]) for r in rows}

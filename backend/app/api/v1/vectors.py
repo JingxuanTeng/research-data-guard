@@ -14,7 +14,8 @@ from sqlalchemy.orm import Session
 from app.core import vector_service
 from app.core.database import get_db
 from app.core.deps import get_current_user
-from app.core.permissions import require_dataset_role
+from app.core.permissions import allowed_dataset_ids, require_dataset_role
+from app.models.audit_log import AuditLog
 from app.models.dataset import Dataset
 from app.models.dataset_version import DatasetVersion
 from app.models.sample_record import SampleRecord
@@ -76,10 +77,34 @@ def _validate_modality(modality: str) -> str:
     return modality
 
 
+def _record_vector_audit(db: Session, user: SysUser, dataset_id: int, action: str, detail: str) -> None:
+    """将非结构化样本上传、修复、脱敏、豁免与删除统一写入 audit_log，实现全模态可追溯。"""
+    db.add(
+        AuditLog(
+            operator_id=user.user_id,
+            entity_type="vector_asset",
+            entity_id=int(dataset_id),
+            action=action[:32],
+            detail=(detail or "")[:490],
+        )
+    )
+    db.commit()
+
+
 @router.get("/status")
 def get_vector_status(user: SysUser = Depends(get_current_user)):
     """返回 ChromaDB 引擎状态、嵌入模式与各集合向量总数。"""
     return success(data=vector_service.get_status())
+
+
+@router.get("/overview")
+def get_vectors_overview(
+    db: Session = Depends(get_db),
+    user: SysUser = Depends(get_current_user),
+):
+    """按用户可见数据集汇总图像/文本/结构化向量规模与非结构化待处理告警（用于项目首页卡片）。"""
+    allowed = allowed_dataset_ids(db, user)
+    return success(data=vector_service.get_datasets_overview(dataset_ids=allowed))
 
 
 @router.get("/datasets/{dataset_id}/assets")
@@ -132,6 +157,10 @@ async def upload_image_asset(
         sample_no=sample_no.strip(),
         bbox=bbox,
     )
+    _record_vector_audit(
+        db, user, dataset_id, "upload_image",
+        f"上传图像 {asset['sample_no']}（{asset['width']}×{asset['height']}，状态={asset['quality_status']}，告警={len(asset['issues'])}条）",
+    )
     return success(data=asset)
 
 
@@ -152,6 +181,10 @@ def upload_text_asset(
         filename=req.filename.strip(),
         label=req.label.strip(),
         sample_no=req.sample_no.strip(),
+    )
+    _record_vector_audit(
+        db, user, dataset_id, "upload_text",
+        f"录入文本 {asset['sample_no']}（{asset['title']}，状态={asset['quality_status']}，告警={len(asset['issues'])}条）",
     )
     return success(data=asset)
 
@@ -182,6 +215,10 @@ async def upload_text_file_asset(
         filename=fname,
         label=label.strip(),
         sample_no=sample_no.strip(),
+    )
+    _record_vector_audit(
+        db, user, dataset_id, "upload_text",
+        f"上传文本文件 {asset['sample_no']}（{fname}，状态={asset['quality_status']}，告警={len(asset['issues'])}条）",
     )
     return success(data=asset)
 
@@ -331,6 +368,11 @@ def repair_dataset_asset(
     )
     if not updated:
         raise HTTPException(status_code=404, detail="指定非结构化样本不存在")
+    mode_desc = "一键PII脱敏" if req.redact_pii else ("自动裁剪标注框" if req.auto_clamp_bbox else "人工编辑修正")
+    _record_vector_audit(
+        db, user, dataset_id, "repair",
+        f"修复非结构化样本 {updated['sample_no']}（{mode_desc}，复检状态={updated['quality_status']}）",
+    )
     return success(data=updated)
 
 
@@ -353,6 +395,10 @@ def waive_dataset_asset_issue(
     )
     if not updated:
         raise HTTPException(status_code=404, detail="指定非结构化样本不存在")
+    _record_vector_audit(
+        db, user, dataset_id, "waive",
+        f"豁免非结构化样本 {updated['sample_no']} 告警[{req.code}]：{req.reason}",
+    )
     return success(data=updated)
 
 
@@ -368,6 +414,10 @@ def delete_dataset_asset(
     ok = vector_service.delete_asset(dataset_id, asset_id)
     if not ok:
         raise HTTPException(status_code=404, detail="指定样本资产不存在")
+    _record_vector_audit(
+        db, user, dataset_id, "delete",
+        f"从 ChromaDB 删除非结构化样本 {asset_id}",
+    )
     return success(data={"deleted": True, "asset_id": asset_id})
 
 

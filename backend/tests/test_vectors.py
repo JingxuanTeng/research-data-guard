@@ -292,3 +292,61 @@ def test_unstructured_issues_repair_redact_and_waive(isolated_vector_store):
     assert ("TXT_004", "pii_leak", "repaired") in by_key
     assert ("IMG_005", "too_dark", "waived") in by_key
 
+
+def test_multimodal_overview_ai_report_audit_and_project_isolation(isolated_vector_store, monkeypatch):
+    """验证多模态概览、矩阵化近重复策略、AI 全模态诊断、非结构化审计日志与项目级隔离。"""
+    from app.api.v1 import datasets as datasets_mod
+    from app.api.v1 import stats as stats_mod
+
+    client = TestClient(app)
+    admin_h = _auth(client, "admin", "admin")
+    alice_h = _auth(client, "alice", "alice123")
+
+    assert client.post("/api/v1/vectors/datasets/1/seed-demo", headers=admin_h).status_code == 200
+
+    # 1) /vectors/overview 单次返回汇总（含非结构化未处理告警计数）
+    r_ov = client.get("/api/v1/vectors/overview", headers=admin_h)
+    assert r_ov.status_code == 200, r_ov.text
+    ov = r_ov.json()["data"]
+    assert ov["by_dataset"]["1"]["images"] == 6
+    assert ov["by_dataset"]["1"]["texts"] == 5
+    assert ov["by_dataset"]["1"]["unstructured_open"] >= 5
+
+    # 2) 近重复检测走 NumPy 矩阵加速策略且支持精确 SHA-256 重复识别
+    dup = client.get("/api/v1/vectors/datasets/1/duplicates", params={"threshold": 0.70}, headers=admin_h).json()["data"]
+    assert dup["strategy"] == "numpy_matrix"
+
+    # 3) AI 质量诊断报告融合非结构化事实与脱敏/越界框建议
+    r_ai = client.post(
+        "/api/v1/ai/quality-report",
+        json={"version_id": 1, "use_fallback_only": True},
+        headers=admin_h,
+    )
+    assert r_ai.status_code == 200, r_ai.text
+    ai_d = r_ai.json()["data"]
+    assert ai_d["facts"]["unstructured"]["images"] == 6
+    assert ai_d["facts"]["unstructured"]["texts"] == 5
+    assert "图像" in ai_d["summary"] and "文本" in ai_d["summary"]
+    joined_recs = " ".join(ai_d["recommendations"])
+    assert "PII" in joined_recs or "脱敏" in joined_recs
+
+    # 4) 非结构化写操作同步落库 audit_log（entity_type=vector_asset）
+    r_up = client.post(
+        "/api/v1/vectors/datasets/1/upload-text",
+        json={"sample_no": "TXT_AUD", "title": "审计验证", "content": "用于验证非结构化上传自动记录到审计日志的完整测试文本。"},
+        headers=admin_h,
+    )
+    assert r_up.status_code == 200
+    r_aud = client.get("/api/v1/audit", params={"entity_type": "vector_asset", "entity_id": 1, "limit": 5}, headers=admin_h)
+    assert r_aud.status_code == 200
+    aud_rows = r_aud.json()["data"]
+    assert any(row["action"] == "upload_text" and "TXT_AUD" in (row["detail"] or "") for row in aud_rows)
+
+    # 5) 项目级成员隔离：当非管理员无任何项目成员资格时，列表与看板接口均返回空且禁止跨项目访问
+    monkeypatch.setattr(datasets_mod, "allowed_project_ids", lambda db, user: set())
+    monkeypatch.setattr(stats_mod, "allowed_project_ids", lambda db, user: set())
+    assert client.get("/api/v1/datasets", headers=alice_h).json()["data"] == []
+    assert client.get("/api/v1/stats/quality-dashboard", headers=alice_h).json()["data"] == []
+    assert client.get("/api/v1/stats/project-overview", headers=alice_h).json()["data"] == []
+
+

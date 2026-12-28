@@ -9,6 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from app.core import vector_service
 from app.core.config import settings
 from app.core.database import get_db, get_readonly_db
 from app.core.deps import get_current_user
@@ -481,10 +482,45 @@ def generate_quality_report(
         {"vid": req.version_id},
     ).mappings().all()
 
+    unstructured_facts: dict = {
+        "images": 0,
+        "texts": 0,
+        "open_count": 0,
+        "image_open": 0,
+        "text_open": 0,
+        "top_issues": [],
+    }
+    try:
+        did = int(ver_row["dataset_id"])
+        u_data = vector_service.list_unstructured_issues(did)
+        u_sum = u_data.get("summary") or {}
+        u_open_items = [it for it in (u_data.get("items") or []) if it.get("status") == "open"]
+        unstructured_facts = {
+            "images": int(u_sum.get("images", 0)),
+            "texts": int(u_sum.get("texts", 0)),
+            "open_count": int(u_sum.get("open_count", 0)),
+            "image_open": int(u_sum.get("image_open", 0)),
+            "text_open": int(u_sum.get("text_open", 0)),
+            "top_issues": [
+                {
+                    "modality": it.get("modality"),
+                    "sample_no": it.get("sample_no"),
+                    "code": it.get("code"),
+                    "rule_label": it.get("rule_label"),
+                    "severity": it.get("severity"),
+                    "detail": it.get("detail"),
+                }
+                for it in u_open_items[:8]
+            ],
+        }
+    except Exception:  # noqa: BLE001 向量库异常不阻塞结构化质量报告
+        pass
+
     facts = {
         "version": {k: _serialize_value(v) for k, v in dict(ver_row).items()},
         "label_distribution": [{k: _serialize_value(v) for k, v in dict(r).items()} for r in label_rows],
         "quality_issues": [{k: _serialize_value(v) for k, v in dict(r).items()} for r in issue_rows],
+        "unstructured": unstructured_facts,
     }
 
     mode = "deepseek"
@@ -494,15 +530,15 @@ def generate_quality_report(
     if not req.use_fallback_only and settings.DEEPSEEK_API_KEY:
         try:
             parsed = _call_deepseek_json(
-                "你是科研数据集质量治理工程师。严格基于传入的数据库统计事实撰写简明诊断，"
-                "不要编造任何不存在的数字或样本。返回 JSON："
-                '{"summary": "2-4句客观现状总结", "recommendations": ["最多3条具体可执行建议"]}。',
+                "你是科研多模态数据集质量治理工程师。严格基于传入的结构化数据库事实（version/label_distribution/quality_issues）"
+                "与非结构化图像/文本向量库事实（unstructured），撰写简明诊断，不要编造任何不存在的数字或样本。返回 JSON："
+                '{"summary": "2-4句客观现状总结，同时涵盖结构化与图像/文本情况", "recommendations": ["最多4条具体可执行建议"]}。',
                 json.dumps(facts, ensure_ascii=False),
             )
             summary_text = str(parsed.get("summary") or "").strip()
             recs = parsed.get("recommendations")
             if isinstance(recs, list):
-                recommendations = [str(x).strip() for x in recs if str(x).strip()][:3]
+                recommendations = [str(x).strip() for x in recs if str(x).strip()][:4]
         except Exception:
             mode = "fallback"
 
@@ -512,17 +548,36 @@ def generate_quality_report(
         open_cnt = int(v.get("open_issue_count") or 0)
         sample_cnt = int(v.get("sample_count") or 0)
         exp_cnt = int(v.get("experiment_count") or 0)
-        readiness = "已满足发布门禁" if open_cnt == 0 else f"尚有 {open_cnt} 条未解决异常阻塞发布"
+        u = facts["unstructured"]
+        u_open = int(u.get("open_count") or 0)
+        readiness = "已满足结构化发布门禁" if open_cnt == 0 else f"尚有 {open_cnt} 条结构化未解决异常阻塞发布"
+        u_part = (
+            f"；非结构化向量库含 {u['images']} 张图像与 {u['texts']} 条文本，"
+            + (f"检出 {u_open} 条待处理告警（图像 {u['image_open']}、文本 {u['text_open']}）。" if u_open > 0 else "暂未检出待处理告警。")
+            if (u["images"] + u["texts"]) > 0
+            else "。"
+        )
         summary_text = (
-            f"版本 {v.get('version_no')} 当前状态为 {v.get('status')}，共包含 {sample_cnt} 条样本，"
-            f"关联实验 {exp_cnt} 个，{readiness}。"
+            f"版本 {v.get('version_no')} 当前状态为 {v.get('status')}，共包含 {sample_cnt} 条结构化样本，"
+            f"关联实验 {exp_cnt} 个，{readiness}{u_part}"
         )
         if open_cnt > 0:
-            recommendations.append("优先修复或审核豁免状态为 open 的高严重度异常，使 open 计数归零后再发布。")
+            recommendations.append("优先修复或审核豁免结构化 open 异常，使未解决计数归零后再发布不可篡改版本。")
         else:
-            recommendations.append("当前版本无未解决异常，可安全引用其作为实验基线或对照数据集。")
+            recommendations.append("结构化快照无未解决异常，可安全引用其作为实验基线或对照数据集。")
         if any(item["label"] == "(缺失)" for item in facts["label_distribution"]):
             recommendations.append("检测到存在空标签样本，建议通过修复流程补齐标签并生成新版本快照。")
+
+        u_codes = {it.get("code") for it in u.get("top_issues") or []}
+        if "pii_leak" in u_codes:
+            recommendations.append("文本语料存在手机号/邮箱/证件号等敏感 PII 隐私泄露，建议在异常明细中点击「一键脱敏」立即清洗。")
+        if "bbox_out_of_bounds" in u_codes:
+            recommendations.append("图像样本存在标注框超出画幅越界告警，建议点击「修正框 → 一键自动裁剪至画幅内」修复。")
+        if "near_duplicate" in u_codes or "exact" in u_codes:
+            recommendations.append("向量库检出高相似度视觉/语义近重复样本，建议在「样本与向量」对比核验或删除冗余副本，避免训练数据泄露。")
+        if any(c in u_codes for c in ("too_dark", "blurry_image", "low_contrast")):
+            recommendations.append("部分图像存在过暗、低对比度或模糊失焦告警，建议人工复核后剔除低质帧或由审核员登记豁免理由。")
+        recommendations = recommendations[:4]
 
     return success(data={
         "mode": mode,

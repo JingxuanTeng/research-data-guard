@@ -14,6 +14,7 @@ const projects = ref([])
 const datasets = ref([])
 const dashboardRows = ref([])
 const scoreRows = ref([])
+const vectorOverview = ref({ totals: { images: 0, texts: 0, structured: 0, unstructured_open: 0 }, by_dataset: {} })
 const loading = ref(true)
 const error = ref('')
 const filter = ref('')
@@ -108,6 +109,12 @@ const groupedProjects = computed(() => {
         draftVersionId: null,
         score: null,
       },
+      vec: vectorOverview.value.by_dataset?.[String(d.dataset_id)] || {
+        images: 0,
+        texts: 0,
+        structured: 0,
+        unstructured_open: 0,
+      },
     })
   }
   return projects.value
@@ -141,11 +148,24 @@ const summaryStats = computed(() => {
     (sum, r) => sum + Number(r.open_high || 0) + Number(r.open_medium || 0) + Number(r.open_low || 0),
     0,
   )
+  const vt = vectorOverview.value.totals || { images: 0, texts: 0, unstructured_open: 0 }
   return [
-    { key: 'projects', label: '科研项目', value: projects.value.length, tone: '' },
-    { key: 'datasets', label: '数据集', value: datasets.value.length, tone: '' },
-    { key: 'versions', label: '数据版本', value: totalVersions, tone: '' },
-    { key: 'issues', label: '待处理异常', value: totalOpen, tone: totalOpen > 0 ? 'warn' : 'good' },
+    { key: 'projects', label: '科研项目', value: projects.value.length, sub: '', tone: '' },
+    {
+      key: 'datasets',
+      label: '数据集',
+      value: datasets.value.length,
+      sub: vt.images + vt.texts > 0 ? `含 ${vt.images} 图 · ${vt.texts} 文` : '',
+      tone: '',
+    },
+    { key: 'versions', label: '数据版本', value: totalVersions, sub: '', tone: '' },
+    {
+      key: 'issues',
+      label: '待处理异常',
+      value: totalOpen + Number(vt.unstructured_open || 0),
+      sub: vt.unstructured_open > 0 ? `结构化 ${totalOpen} · 图像/文本 ${vt.unstructured_open}` : '',
+      tone: totalOpen + Number(vt.unstructured_open || 0) > 0 ? 'warn' : 'good',
+    },
   ]
 })
 
@@ -164,19 +184,21 @@ async function fetchAll() {
   loading.value = true
   error.value = ''
   try {
-    const opt = (url) => api.get(url).then((r) => r.data.data || []).catch(() => [])
-    const [pRes, dList, dashList, scList, ovList] = await Promise.all([
+    const opt = (url, fallback = []) => api.get(url).then((r) => r.data.data ?? fallback).catch(() => fallback)
+    const [pRes, dList, dashList, scList, ovList, vecOv] = await Promise.all([
       api.get('/projects'),
       opt('/datasets'),
       opt('/stats/quality-dashboard'),
       opt('/stats/quality-score'),
       opt('/stats/project-overview'),
+      opt('/vectors/overview', { totals: { images: 0, texts: 0, structured: 0, unstructured_open: 0 }, by_dataset: {} }),
     ])
     const ovMap = new Map(ovList.map((o) => [Number(o.project_id), o]))
     projects.value = (pRes.data.data || []).map((p) => ({ ...ovMap.get(Number(p.project_id)), ...p }))
     datasets.value = dList
     dashboardRows.value = dashList
     scoreRows.value = scList
+    vectorOverview.value = vecOv || { totals: { images: 0, texts: 0, structured: 0, unstructured_open: 0 }, by_dataset: {} }
   } catch (e) {
     error.value = errorMessage(e, '加载项目与数据集失败，请检查后端连接')
   } finally {
@@ -255,7 +277,10 @@ onMounted(fetchAll)
 
     <div class="ph-kpis">
       <div v-for="s in summaryStats" :key="s.key" class="paper ph-kpi" :class="s.tone">
-        <span>{{ s.label }}</span>
+        <div class="ph-kpi-meta">
+          <span>{{ s.label }}</span>
+          <small v-if="!loading && s.sub" class="ph-kpi-sub">{{ s.sub }}</small>
+        </div>
         <strong>{{ loading ? '—' : s.value }}</strong>
       </div>
     </div>
@@ -361,7 +386,13 @@ onMounted(fetchAll)
                 {{ d.meta.latestVersionNo }} · {{ statusLabel(d.meta.latestStatus) }}
               </el-tag>
               <el-tag size="small" :type="d.meta.openIssues > 0 ? 'danger' : 'success'" effect="plain">
-                {{ d.meta.openIssues > 0 ? `${d.meta.openIssues} 条异常待修` : '0 异常' }}
+                {{ d.meta.openIssues > 0 ? `结构化待修 ${d.meta.openIssues}` : '结构化 0 异常' }}
+              </el-tag>
+              <el-tag v-if="d.vec.images + d.vec.texts > 0" size="small" type="info" effect="plain">
+                {{ d.vec.images }} 图 · {{ d.vec.texts }} 文
+              </el-tag>
+              <el-tag v-if="d.vec.unstructured_open > 0" size="small" type="warning" effect="plain">
+                非结构化告警 {{ d.vec.unstructured_open }}
               </el-tag>
               <span class="ph-ds-ver">{{ d.meta.versionCount }} 个版本</span>
             </div>
@@ -469,6 +500,15 @@ onMounted(fetchAll)
 .ph-kpi span {
   font-size: 13px;
   color: var(--muted);
+}
+.ph-kpi-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ph-kpi-sub {
+  font-size: 11px;
+  color: #5b7870;
 }
 .ph-kpi strong {
   font-size: 24px;

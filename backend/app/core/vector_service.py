@@ -798,28 +798,114 @@ def _collect_vectors(dataset_id: int, modality: str = "all") -> list[tuple[str, 
 
 
 def find_near_duplicates(dataset_id: int, threshold: float = 0.70, modality: str = "all") -> dict[str, Any]:
-    """基于 ChromaDB 向量的近似重复检测（区分精确 SHA-256 重复 vs 语义/视觉近重复）。"""
+    """基于 ChromaDB 向量的近似重复检测（区分精确 SHA-256 重复 vs 语义/视觉近重复）。
+
+    性能优化：
+    - 单模态样本量 <= 2000：使用 NumPy BLAS 矩阵乘法（mat @ mat.T）一次性计算上三角余弦相似度；
+    - 单模态样本量 > 2000：自动切换 ChromaDB HNSW top-k 近似近邻 + SHA-256 哈希桶，避免 O(N^2) 内存开销。
+    """
     rows = _collect_vectors(dataset_id, modality=modality)
+    by_mod: dict[str, list[tuple[str, dict[str, Any], str, np.ndarray]]] = {}
+    for item in rows:
+        m = item[1].get("modality", "text")
+        by_mod.setdefault(m, []).append(item)
+
     pairs: list[dict[str, Any]] = []
-    n = len(rows)
-    for i in range(n):
-        aid_a, meta_a, doc_a, vec_a = rows[i]
-        for j in range(i + 1, n):
-            aid_b, meta_b, doc_b, vec_b = rows[j]
-            if meta_a.get("modality") != meta_b.get("modality"):
+    engine_strategy = "numpy_matrix"
+
+    for mod, group in by_mod.items():
+        n = len(group)
+        if n < 2:
+            continue
+        seen_pairs: set[tuple[str, str]] = set()
+        row_map = {g[0]: g for g in group}
+
+        # 1) 精确 SHA-256 哈希桶（O(N)）
+        sha_buckets: dict[str, list[int]] = {}
+        for idx, (_, meta, _, _) in enumerate(group):
+            sha = meta.get("sha256")
+            if sha:
+                sha_buckets.setdefault(sha, []).append(idx)
+        for idxs in sha_buckets.values():
+            if len(idxs) < 2:
                 continue
-            sim = float(np.dot(vec_a, vec_b))
-            exact = bool(meta_a.get("sha256") and meta_a.get("sha256") == meta_b.get("sha256"))
-            if exact or sim >= threshold:
+            for a_pos in range(len(idxs)):
+                for b_pos in range(a_pos + 1, len(idxs)):
+                    i, j = idxs[a_pos], idxs[b_pos]
+                    aid_a, meta_a, doc_a, vec_a = group[i]
+                    aid_b, meta_b, doc_b, vec_b = group[j]
+                    key = (aid_a, aid_b) if aid_a < aid_b else (aid_b, aid_a)
+                    if key in seen_pairs:
+                        continue
+                    seen_pairs.add(key)
+                    sim = float(np.dot(vec_a, vec_b))
+                    pairs.append({
+                        "modality": mod,
+                        "duplicate_type": "exact",
+                        "similarity": round(max(0.0, min(1.0, sim)), 4),
+                        "asset_a": _meta_to_asset(aid_a, meta_a, doc=doc_a),
+                        "asset_b": _meta_to_asset(aid_b, meta_b, doc=doc_b),
+                    })
+
+        # 2) 向量余弦近重复
+        if n <= 2000:
+            mat = np.stack([g[3] for g in group], axis=0)
+            sim_mat = mat @ mat.T
+            iu, ju = np.triu_indices(n, k=1)
+            hit_mask = sim_mat[iu, ju] >= threshold
+            for i, j in zip(iu[hit_mask].tolist(), ju[hit_mask].tolist()):
+                aid_a, meta_a, doc_a, _ = group[i]
+                aid_b, meta_b, doc_b, _ = group[j]
+                key = (aid_a, aid_b) if aid_a < aid_b else (aid_b, aid_a)
+                if key in seen_pairs:
+                    continue
+                seen_pairs.add(key)
+                sim = float(sim_mat[i, j])
                 pairs.append({
-                    "modality": meta_a.get("modality"),
-                    "duplicate_type": "exact" if exact else "near_duplicate",
+                    "modality": mod,
+                    "duplicate_type": "near_duplicate",
                     "similarity": round(max(0.0, min(1.0, sim)), 4),
                     "asset_a": _meta_to_asset(aid_a, meta_a, doc=doc_a),
                     "asset_b": _meta_to_asset(aid_b, meta_b, doc=doc_b),
                 })
+        else:
+            engine_strategy = "chroma_hnsw"
+            col_name = IMAGE_COLLECTION if mod == "image" else TEXT_COLLECTION
+            col = _get_collection(col_name)
+            k = min(n, 8)
+            for aid_a, meta_a, doc_a, vec_a in group:
+                q = col.query(
+                    query_embeddings=[vec_a.tolist()],
+                    n_results=k,
+                    where={"dataset_id": int(dataset_id)},
+                    include=["distances"],
+                )
+                for aid_b, dist in zip((q.get("ids") or [[]])[0], (q.get("distances") or [[]])[0]):
+                    if aid_b == aid_a or aid_b not in row_map:
+                        continue
+                    sim = 1.0 - float(dist)
+                    if sim < threshold:
+                        continue
+                    key = (aid_a, aid_b) if aid_a < aid_b else (aid_b, aid_a)
+                    if key in seen_pairs:
+                        continue
+                    seen_pairs.add(key)
+                    _, meta_b, doc_b, _ = row_map[aid_b]
+                    pairs.append({
+                        "modality": mod,
+                        "duplicate_type": "near_duplicate",
+                        "similarity": round(max(0.0, min(1.0, sim)), 4),
+                        "asset_a": _meta_to_asset(aid_a, meta_a, doc=doc_a),
+                        "asset_b": _meta_to_asset(aid_b, meta_b, doc=doc_b),
+                    })
+
     pairs.sort(key=lambda x: x["similarity"], reverse=True)
-    return {"threshold": threshold, "total_pairs": len(pairs), "pairs": pairs[:30]}
+    return {
+        "threshold": threshold,
+        "strategy": engine_strategy,
+        "total_pairs": len(pairs),
+        "pairs": pairs[:30],
+    }
 
 
 def find_outliers(dataset_id: int, modality: str = "all") -> dict[str, Any]:
@@ -1352,4 +1438,65 @@ def repair_asset(
     meta["repaired_history_json"] = json.dumps(repaired_hist[-20:], ensure_ascii=False)
     col.upsert(ids=[asset_id], embeddings=[vec], documents=[new_content], metadatas=[meta])
     return _meta_to_asset(asset_id, meta, doc=new_content)
+
+
+def get_datasets_overview(dataset_ids: set[int] | None = None) -> dict[str, Any]:
+    """轻量单次元数据扫描（无缩略图磁盘 I/O）：汇总各数据集的图像/文本/结构化向量数与未解决非结构化告警数。"""
+    by_ds: dict[int, dict[str, int]] = {}
+
+    def _slot(did: int) -> dict[str, int]:
+        if did not in by_ds:
+            by_ds[did] = {
+                "dataset_id": did,
+                "images": 0,
+                "texts": 0,
+                "structured": 0,
+                "image_open": 0,
+                "text_open": 0,
+                "unstructured_open": 0,
+            }
+        return by_ds[did]
+
+    for col_name in (IMAGE_COLLECTION, TEXT_COLLECTION):
+        col = _get_collection(col_name)
+        res = col.get(include=["metadatas"])
+        for meta in res.get("metadatas") or []:
+            if not meta:
+                continue
+            did = int(meta.get("dataset_id", 0))
+            if did <= 0 or (dataset_ids is not None and did not in dataset_ids):
+                continue
+            slot = _slot(did)
+            mod = meta.get("modality", "image" if col_name == IMAGE_COLLECTION else "text")
+            if mod == "image":
+                slot["images"] += 1
+            elif mod == "text":
+                slot["texts"] += 1
+            elif mod == "structured":
+                slot["structured"] += 1
+                continue
+
+            waived_map = _parse_json_dict(meta.get("waived_issues_json"))
+            issues = _parse_json_list(meta.get("quality_issues_json"))
+            active_cnt = sum(
+                1 for i in issues
+                if isinstance(i, dict) and i.get("code") not in waived_map and "*" not in waived_map
+            )
+            if active_cnt > 0:
+                if mod == "image":
+                    slot["image_open"] += active_cnt
+                else:
+                    slot["text_open"] += active_cnt
+                slot["unstructured_open"] += active_cnt
+
+    items = sorted(by_ds.values(), key=lambda x: x["dataset_id"])
+    return {
+        "totals": {
+            "images": sum(x["images"] for x in items),
+            "texts": sum(x["texts"] for x in items),
+            "structured": sum(x["structured"] for x in items),
+            "unstructured_open": sum(x["unstructured_open"] for x in items),
+        },
+        "by_dataset": {str(x["dataset_id"]): x for x in items},
+    }
 

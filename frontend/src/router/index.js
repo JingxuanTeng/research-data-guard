@@ -46,7 +46,7 @@ const routes = [
 
 const router = createRouter({
   // 浏览器用 WebHistory；Node 自测脚本（vite ssrLoadModule，无 window）退回 memory history
-  history: typeof window === 'undefined' ? createMemoryHistory() : createWebHistory(),
+  history: typeof window === 'undefined' ? createMemoryHistory() : createWebHistory(import.meta.env.BASE_URL),
   routes,
 })
 

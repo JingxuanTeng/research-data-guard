@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import text
 from app.core.database import get_db
 from app.core.deps import get_current_user
-from app.core.permissions import require_project_role
+from app.core.permissions import allowed_project_ids, require_project_role
 from app.models.sys_user import SysUser
 from app.models.experiment import Experiment, ExperimentMetric, ExperimentVersion, ExperimentConfig
 from app.models.dataset_version import DatasetVersion
@@ -47,7 +47,14 @@ def _experiment_detail(db: Session, experiment_id: int) -> dict:
 
 @router.get("")
 def list_experiments(project_id: int | None = None, db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
+    pids = allowed_project_ids(db, user)
+    if project_id is not None:
+        require_project_role(db, user, project_id, "viewer")
     q = db.query(Experiment)
+    if pids is not None:
+        if not pids:
+            return success(data=[])
+        q = q.filter(Experiment.project_id.in_(pids))
     if project_id:
         q = q.filter(Experiment.project_id == project_id)
     exps = q.order_by(Experiment.created_at.desc()).all()
@@ -116,6 +123,7 @@ def add_metrics(req: MetricInput, db: Session = Depends(get_db), user: SysUser =
     e = db.query(Experiment).filter(Experiment.experiment_id == req.experiment_id).first()
     if not e:
         raise HTTPException(status_code=404, detail="实验不存在")
+    require_project_role(db, user, e.project_id, "editor")
     for m in req.metrics:
         metric = ExperimentMetric(
             experiment_id=req.experiment_id,
@@ -129,6 +137,10 @@ def add_metrics(req: MetricInput, db: Session = Depends(get_db), user: SysUser =
 
 @router.get("/{experiment_id}/metrics")
 def get_metrics(experiment_id: int, db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
+    e = db.query(Experiment).filter(Experiment.experiment_id == experiment_id).first()
+    if not e:
+        raise HTTPException(status_code=404, detail="实验不存在")
+    require_project_role(db, user, e.project_id, "viewer")
     metrics = db.query(ExperimentMetric).filter(ExperimentMetric.experiment_id == experiment_id).all()
     return success(data=[{
         "metric_name": m.metric_name, "split": m.split,
@@ -139,6 +151,12 @@ def get_metrics(experiment_id: int, db: Session = Depends(get_db), user: SysUser
 @router.get("/compare")
 def compare_experiments(a: int, b: int, db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
     """调用存储过程 sp_compare_experiment 对比两个实验指标"""
+    exp_a = db.query(Experiment).filter(Experiment.experiment_id == a).first()
+    exp_b = db.query(Experiment).filter(Experiment.experiment_id == b).first()
+    if not exp_a or not exp_b:
+        raise HTTPException(status_code=404, detail="对比实验不存在")
+    require_project_role(db, user, exp_a.project_id, "viewer")
+    require_project_role(db, user, exp_b.project_id, "viewer")
     result = db.execute(text("CALL sp_compare_experiment(:a, :b)"), {"a": a, "b": b}).mappings().all()
     data = [CompareResult(
         exp_a_id=r["exp_a_id"], exp_b_id=r["exp_b_id"],
@@ -156,4 +174,5 @@ def get_experiment(experiment_id: int, db: Session = Depends(get_db), user: SysU
     e = db.query(Experiment).filter(Experiment.experiment_id == experiment_id).first()
     if not e:
         raise HTTPException(status_code=404, detail="实验不存在")
+    require_project_role(db, user, e.project_id, "viewer")
     return success(data=_experiment_detail(db, experiment_id))

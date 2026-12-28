@@ -11,7 +11,7 @@ const props = defineProps({
   refreshSeq: { type: Number, default: 0 },
 })
 
-const emit = defineEmits(['refresh-versions', 'switch-tab', 'trace-issue'])
+const emit = defineEmits(['refresh-versions', 'switch-tab', 'trace-issue', 'inspect-sample'])
 
 const RULE_TYPES = [
   { key: 'required', label: '必填' },
@@ -808,7 +808,9 @@ onBeforeUnmount(() => {
                   v-if="row.modality === 'image' && row.preview_data_url"
                   :src="row.preview_data_url"
                   class="wq-mini-thumb"
-                  @click="row.can_repair && row.status === 'open' ? openUnstructuredRepair(row) : emit('switch-tab', 'samples')"
+                  @click="row.can_repair && row.status === 'open'
+                    ? openUnstructuredRepair(row)
+                    : emit('inspect-sample', { modality: row.modality, assetId: row.asset_id, sampleNo: row.sample_no, code: row.code })"
                 />
                 <div class="wq-sample-text">
                   <strong>{{ row.sample_no }}</strong>
@@ -912,7 +914,7 @@ onBeforeUnmount(() => {
                   size="small"
                   link
                   type="primary"
-                  @click="emit('switch-tab', 'samples')"
+                  @click="emit('inspect-sample', { modality: row.modality, assetId: row.asset_id, sampleNo: row.sample_no, code: row.code })"
                 >
                   看样本
                 </el-button>

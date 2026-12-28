@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import get_current_user
-from app.core.permissions import require_project_role, require_dataset_role
+from app.core.permissions import allowed_project_ids, require_project_role, require_dataset_role
 from app.models.sys_user import SysUser
 from app.models.dataset import Dataset, DatasetSchema
 from app.models.quality_rule import QualityRule
@@ -23,7 +23,14 @@ SEVERITIES = {"high", "medium", "low"}
 
 @router.get("")
 def list_datasets(project_id: int | None = None, db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
+    pids = allowed_project_ids(db, user)
+    if project_id is not None:
+        require_project_role(db, user, project_id, "viewer")
     q = db.query(Dataset)
+    if pids is not None:
+        if not pids:
+            return success(data=[])
+        q = q.filter(Dataset.project_id.in_(pids))
     if project_id:
         q = q.filter(Dataset.project_id == project_id)
     datasets = q.all()
@@ -44,11 +51,15 @@ def get_dataset(dataset_id: int, db: Session = Depends(get_db), user: SysUser = 
     d = db.query(Dataset).filter(Dataset.dataset_id == dataset_id).first()
     if not d:
         raise HTTPException(status_code=404, detail="数据集不存在")
+    require_dataset_role(db, user, dataset_id, "viewer")
     return success(data=DatasetOut.model_validate(d).model_dump())
 
 
 @router.get("/{dataset_id}/schema")
 def get_schema(dataset_id: int, db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
+    if not db.query(Dataset).filter(Dataset.dataset_id == dataset_id).first():
+        raise HTTPException(status_code=404, detail="数据集不存在")
+    require_dataset_role(db, user, dataset_id, "viewer")
     schemas = db.query(DatasetSchema).filter(DatasetSchema.dataset_id == dataset_id).all()
     return success(data=[SchemaOut.model_validate(s).model_dump() for s in schemas])
 
@@ -123,6 +134,9 @@ def add_rule(dataset_id: int, req: QualityRuleCreate, db: Session = Depends(get_
 
 @router.get("/{dataset_id}/rules")
 def list_rules(dataset_id: int, db: Session = Depends(get_db), user: SysUser = Depends(get_current_user)):
+    if not db.query(Dataset).filter(Dataset.dataset_id == dataset_id).first():
+        raise HTTPException(status_code=404, detail="数据集不存在")
+    require_dataset_role(db, user, dataset_id, "viewer")
     rules = db.query(QualityRule).filter(QualityRule.dataset_id == dataset_id).all()
     return success(data=[QualityRuleOut.model_validate(r).model_dump() for r in rules])
 

@@ -74,11 +74,14 @@ for (const file of vueFiles) {
     violations.push(`${rel}: 禁止整包引入 echarts（应 import echarts from '../utils/echarts'）`)
   }
 
-  // 文件内本地导入的子组件（如 import QualitySummary from './QualitySummary.vue'）由 <script setup> 直接提供，
+  // 文件内本地导入的子组件（含静态 import 与 defineAsyncComponent 异步懒加载）由 <script setup> 直接提供，
   // 不需要全局注册，扫描时跳过，避免把本地组件误判为缺失图标。
   const localComponents = new Set()
   for (const im of src.matchAll(/import\s+([A-Z][A-Za-z0-9]*)\s+from\s+['"]\.{1,2}\//g)) {
     localComponents.add(im[1])
+  }
+  for (const am of src.matchAll(/const\s+([A-Z][A-Za-z0-9]*)\s*=\s*defineAsyncComponent\s*\(\s*\(\)\s*=>\s*import\s*\(\s*['"]\.{1,2}\//g)) {
+    localComponents.add(am[1])
   }
 
   const start = src.indexOf('<template>')
